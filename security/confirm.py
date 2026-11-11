@@ -1,0 +1,52 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import json
+import re
+
+from security.package_install import format_package_install_prompt, parse_install_command
+
+
+def tool_needs_confirmation(name: str, arguments_json: str) -> tuple[bool, str, object | None]:
+    """Return (needs_confirm, human-readable reason, optional PackageInstallRequest)."""
+    try:
+        args = json.loads(arguments_json) if arguments_json else {}
+    except json.JSONDecodeError:
+        return True, "Malformed tool arguments", None
+
+    if name == "delete_file":
+        return True, f"Delete file: {args.get('path', '?')}", None
+
+    if name == "run_terminal":
+        cmd = str(args.get("command", ""))
+        lower = cmd.lower()
+        pkg = parse_install_command(cmd)
+        if pkg and pkg.is_install:
+            return True, format_package_install_prompt(pkg), pkg
+        risky = [
+            r"\bpip\s+install\b",
+            r"\bnpm\s+install\b",
+            r"\byarn\s+add\b",
+            r"\bpnpm\s+add\b",
+            r"remove-item\s+.+\s+-recurse",
+            r"\brm\s+-rf\b",
+            r"\bdel\s+/[fs]",
+            r"\bformat\b",
+            r"git\s+push",
+            r"git\s+reset\s+--hard",
+        ]
+        for pat in risky:
+            if re.search(pat, lower):
+                return True, f"Shell command may be destructive or install packages:\n{cmd}", None
+        if len(cmd) > 400:
+            return True, "Long shell command", None
+        return False, "", None
+
+    if name == "git_commit":
+        return True, f"Git commit: {args.get('message', '')[:120]}", None
+
+    return False, "", None

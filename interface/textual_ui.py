@@ -1,0 +1,158 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from rich.markup import escape
+
+from security.package_install import PackageInstallRequest, format_package_install_prompt
+
+if TYPE_CHECKING:
+    from interface.textual_app import LocalAgentApp
+
+
+class TextualAgentUI:
+    """AgentUI adapter that renders into a Textual RichLog (safe from worker threads)."""
+
+    def __init__(self, app: LocalAgentApp) -> None:
+        self.app = app
+        self._llm_elapsed = 0
+
+    def _write(self, markup: str) -> None:
+        main_tid = getattr(self.app, "_thread_id", None)
+        if main_tid is not None and threading.get_ident() == main_tid:
+            self.app.write_log(markup)
+        else:
+            self.app.call_from_thread(self.app.write_log, markup)
+
+    def show_splash(self, **_kwargs) -> None:
+        pass  # Textual layout shows status in sidebar
+
+    def user_input_echo(self, text: str) -> None:
+        self._write(f"\n[bold cyan]You[/]\n{escape(text)}\n")
+
+    def assistant_message(self, text: str) -> None:
+        self._write(f"\n[bold magenta]Agent[/]\n{escape(text)}\n")
+
+    def status(self, message: str) -> None:
+        ts = datetime.now().strftime("%H:%M:%S")
+        self._write(f"[dim][{ts}] {escape(message)}[/]")
+
+    def begin_turn_activity(self) -> None:
+        self.app.call_from_thread(self.app.reset_activity_log, expand=True)
+
+    def end_turn_activity(self) -> None:
+        self.app.call_from_thread(self.app.finish_activity_log)
+
+    def llm_wait_start(self, step: int, model_id: str) -> None:
+        self._llm_elapsed = 0
+        short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
+        msg = f"Waiting on LM Studio — step {step} — {short}"
+        self.app.call_from_thread(self.app.set_activity_busy, True, msg)
+        self._activity_line(f"Step {step}: requesting completion from {model_id}")
+
+    def llm_wait_tick(self, elapsed_sec: int, step: int, model_id: str) -> None:
+        self._llm_elapsed = elapsed_sec
+        short = model_id if len(model_id) <= 36 else "…" + model_id[-33:]
+        self.app.call_from_thread(
+            self.app.set_activity_busy,
+            True,
+            f"LM Studio thinking — step {step} — {elapsed_sec}s — {short}",
+        )
+        self._activity_line(f"Still waiting… {elapsed_sec}s (step {step})")
+
+    def llm_wait_end(self) -> None:
+        self._activity_line("Model responded — processing output…")
+
+    def activity_note(self, message: str) -> None:
+        self._activity_line(message)
+
+    def _activity_line(self, message: str) -> None:
+        ts = datetime.now().strftime("%H:%M:%S")
+        self.app.call_from_thread(self.app.append_activity_log, f"[dim][{ts}][/] {escape(message)}")
+
+    def iteration_start(self, n: int) -> None:
+        self.status(f"Step {n}…")
+
+    def tool_call(self, name: str, args: str) -> None:
+        try:
+            pretty = json.dumps(json.loads(args), indent=2, ensure_ascii=False)
+        except json.JSONDecodeError:
+            pretty = args
+        self._write(f"\n[bold turquoise2]▸ {escape(name)}[/]\n[dim]{escape(pretty)}[/]")
+
+    def tool_result(self, name: str, result: dict) -> None:
+        ok = result.get("success", False)
+        mark = "✓" if ok else "✗"
+        preview = json.dumps(result, indent=2, ensure_ascii=False)
+        if len(preview) > 900:
+            preview = preview[:900] + "…"
+        color = "green" if ok else "red"
+        self._write(f"[{color}]{mark} {escape(name)}[/]\n[dim]{escape(preview)}[/]")
+
+    def stream_token(self, token: str) -> None:
+        self._write(escape(token))
+
+    def end_stream(self) -> None:
+        self._write("\n")
+
+    def confirm_action(self, reason: str) -> bool:
+        return self.app.ask_confirm("Confirm", reason)
+
+    def confirm_package_install(self, req: PackageInstallRequest, reason: str) -> bool:
+        body = reason or format_package_install_prompt(req)
+        if req.global_install:
+            body += "\n\n⚠ GLOBAL / user-site install"
+        return self.app.ask_confirm("Package install", body)
+
+    def error(self, message: str) -> None:
+        self._write(f"\n[bold red]Error[/] {escape(message)}\n")
+
+    def models_table(self, llms, current: str | None) -> None:
+        lines = []
+        for i, m in enumerate(llms, 1):
+            tags = []
+            if m.loaded:
+                tags.append("loaded")
+            if current and m.id == current:
+                tags.append("current")
+            lines.append(f"  [{i}] {m.id} ({', '.join(tags)})" if tags else f"  [{i}] {m.id}")
+        self._write("[bold]Models[/]\n" + escape("\n".join(lines)))
+
+    def sessions_table(self, rows, current_id: str | None) -> None:
+        if not rows:
+            self.status("No saved sessions.")
+            return
+        lines = []
+        for r in rows:
+            mark = " ◀" if current_id and r.get("id") == current_id else ""
+            lines.append(f"{r.get('id')}  {r.get('title','')[:36]}  {r.get('updated_at','')[:19]}{mark}")
+        self._write("[bold]Sessions[/]\n" + escape("\n".join(lines)))
+
+    def show_diff(self, text: str) -> None:
+        self._write(f"[bold]Diff[/]\n[dim]{escape(text[:6000])}[/]")
+
+    def show_memory(self, title: str, body: str) -> None:
+        preview = body if len(body) < 3500 else body[:3500] + "…"
+        self._write(f"[bold]{escape(title)}[/]\n{escape(preview)}\n")
+
+    def help_text(self) -> None:
+        self._write(
+            "\n[bold underline]Commands[/] (type at the prompt)\n\n"
+            "[cyan]/help[/]  [cyan]/status[/]  [cyan]/plan[/]  [cyan]/act[/]  "
+            "[cyan]/attach[/]  [cyan]/model[/]  [cyan]/workspace[/]  [cyan]/permissions[/]\n"
+            "[cyan]/clear[/]  [cyan]/new[/]  [cyan]/sessions[/]  [cyan]/resume[/]  "
+            "[cyan]/history[/]\n"
+            "[cyan]/diff[/]  [cyan]/rollback[/]  [cyan]/memory[/]  "
+            "[cyan]/project[/]  [cyan]/project analyze[/]\n"
+            "[cyan]/exit[/]\n\n"
+            "[dim]PLAN = outline only; ACT = tools. Images: /attach path or /attach clipboard (VLM required). "
+            "Enter send · Shift+Enter newline · Ctrl+C stop · F1 help[/]\n"
+        )

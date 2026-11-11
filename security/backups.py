@@ -1,0 +1,110 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import shutil
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from config import APP_DIR
+
+
+def _workspace_key(workspace: Path) -> str:
+    h = hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()[:12]
+    return h
+
+
+@dataclass
+class ChangeRecord:
+    relative_path: str
+    backup_file: Path
+    timestamp: str
+    operation: str
+
+
+@dataclass
+class BackupStore:
+    workspace: Path
+    root: Path = field(init=False)
+    changes: list[ChangeRecord] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        key = _workspace_key(self.workspace)
+        self.root = APP_DIR / "backups" / key
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _stamp(self) -> str:
+        return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+    def backup_before_write(self, target: Path, relative_path: str, operation: str) -> Path | None:
+        """Copy existing file into backups tree; return backup path or None if new file."""
+        if not target.is_file():
+            return None
+        dest_dir = self.root / self._stamp()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        safe_name = relative_path.replace("\\", "__").replace("/", "__")
+        backup_path = dest_dir / safe_name
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, backup_path)
+        rec = ChangeRecord(
+            relative_path=relative_path.replace("\\", "/"),
+            backup_file=backup_path,
+            timestamp=dest_dir.name,
+            operation=operation,
+        )
+        self.changes.append(rec)
+        return backup_path
+
+    def latest_for(self, relative_path: str) -> ChangeRecord | None:
+        rel = relative_path.replace("\\", "/")
+        for rec in reversed(self.changes):
+            if rec.relative_path == rel:
+                return rec
+        return None
+
+    def rollback(self, relative_path: str) -> dict:
+        rec = self.latest_for(relative_path)
+        if not rec or not rec.backup_file.is_file():
+            return {"success": False, "error": f"No backup for {relative_path}"}
+        target = self.workspace / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(rec.backup_file, target)
+        return {"success": True, "path": relative_path, "restored_from": str(rec.backup_file)}
+
+    def diff_against_backup(self, relative_path: str) -> dict:
+        rec = self.latest_for(relative_path)
+        target = self.workspace / relative_path
+        if not target.is_file():
+            return {"success": False, "error": f"File not in workspace: {relative_path}"}
+        current = target.read_text(encoding="utf-8", errors="replace")
+        if not rec:
+            return {"success": True, "path": relative_path, "diff": "(no backup — file was not modified via agent yet)"}
+        original = rec.backup_file.read_text(encoding="utf-8", errors="replace")
+        lines = difflib.unified_diff(
+            original.splitlines(keepends=True),
+            current.splitlines(keepends=True),
+            fromfile=f"{relative_path} (backup)",
+            tofile=f"{relative_path} (current)",
+            n=3,
+        )
+        text = "".join(lines) or "(no textual difference)"
+        return {"success": True, "path": relative_path, "diff": text[:8000]}
+
+    def recent_changes(self, limit: int = 20) -> list[dict]:
+        out: list[dict] = []
+        for rec in reversed(self.changes[-limit:]):
+            out.append(
+                {
+                    "path": rec.relative_path,
+                    "timestamp": rec.timestamp,
+                    "operation": rec.operation,
+                    "backup": str(rec.backup_file),
+                }
+            )
+        return out

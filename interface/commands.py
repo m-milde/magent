@@ -1,0 +1,290 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+
+from config import PermissionMode
+from core import lmstudio
+from core.conversation import build_system_prompt
+from core.vision import import_image_file, save_clipboard_image_windows
+from core.execution_loop import AgentSession
+from interface.terminal_ui import AgentUI
+from memory.global_memory import GLOBAL_FILE, ensure_global_memory, load_global_memory
+from memory.project_memory import ensure_project_memory, list_memory_files, load_project_memory_summary
+from memory.session_memory import SessionRecord, list_sessions
+from security.backups import BackupStore
+
+
+@dataclass
+class CommandResult:
+    handled: bool
+    should_exit: bool = False
+    message: str | None = None
+
+
+def _rebuild_messages(session: AgentSession) -> None:
+    session.refresh_system_prompt()
+
+
+def handle_slash_command(
+    line: str,
+    *,
+    session: AgentSession,
+    ui: AgentUI,
+) -> CommandResult:
+    parts = line.strip().split()
+    if not parts or not parts[0].startswith("/"):
+        return CommandResult(False)
+
+    cmd = parts[0].lower()
+    args = parts[1:]
+
+    if cmd in ("/exit", "/quit"):
+        session.persist()
+        return CommandResult(True, should_exit=True)
+
+    if cmd == "/help":
+        ui.help_text()
+        return CommandResult(True)
+
+    if cmd == "/clear":
+        session.messages = []
+        _rebuild_messages(session)
+        ui.status("Conversation cleared.")
+        return CommandResult(True)
+
+    if cmd == "/new":
+        session.persist()
+        rec = SessionRecord.new(session.workspace, session.model_id, session.permission)
+        session.session_record = rec
+        session.messages = []
+        session.backups = BackupStore(session.workspace)
+        _rebuild_messages(session)
+        rec.save()
+        ui.status(f"New session {rec.id}")
+        return CommandResult(True)
+
+    if cmd == "/sessions":
+        ui.sessions_table(
+            list_sessions(),
+            session.session_record.id if session.session_record else None,
+        )
+        return CommandResult(True)
+
+    if cmd == "/resume":
+        if not args:
+            ui.error("Usage: /resume <session-id>")
+            return CommandResult(True)
+        rec = SessionRecord.load(args[0])
+        if not rec:
+            ui.error(f"Session not found: {args[0]}")
+            return CommandResult(True)
+        session.session_record = rec
+        session.workspace = Path(rec.workspace)
+        session.model_id = rec.model_id
+        session.permission = PermissionMode(rec.permission)
+        session.messages = rec.messages or []
+        _rebuild_messages(session)
+        ui.status(f"Resumed session {rec.id} — verify workspace state before destructive work.")
+        return CommandResult(True)
+
+    if cmd == "/history":
+        changes = session.backups.recent_changes(25)
+        if not changes:
+            ui.status("No file backups from this session yet.")
+            return CommandResult(True)
+        for c in changes:
+            ui.status(f"{c['timestamp']}  {c['operation']}  {c['path']}")
+        return CommandResult(True)
+
+    if cmd == "/diff":
+        path = args[0] if args else None
+        if not path:
+            ui.error("Usage: /diff <relative-path>")
+            return CommandResult(True)
+        result = session.backups.diff_against_backup(path)
+        if not result.get("success"):
+            ui.error(result.get("error", "diff failed"))
+            return CommandResult(True)
+        ui.show_diff(result.get("diff", ""))
+        return CommandResult(True)
+
+    if cmd == "/rollback":
+        if not args:
+            ui.error("Usage: /rollback <relative-path>")
+            return CommandResult(True)
+        if not ui.confirm_action(f"Restore {args[0]} from the latest backup?"):
+            ui.status("Rollback cancelled.")
+            return CommandResult(True)
+        result = session.backups.rollback(args[0])
+        if result.get("success"):
+            ui.status(f"Restored {args[0]}")
+        else:
+            ui.error(result.get("error", "rollback failed"))
+        return CommandResult(True)
+
+    if cmd == "/memory":
+        ensure_global_memory()
+        ui.show_memory("Global memory", load_global_memory())
+        proj = load_project_memory_summary(session.workspace)
+        ui.show_memory("Project memory", proj or "_(empty — ask the agent to analyze the project.)_")
+        return CommandResult(True)
+
+    if cmd == "/project":
+        if args and args[0].lower() == "analyze":
+            from memory.project_analyzer import run_project_analysis
+
+            ui.status("Project analysis started…")
+            result = run_project_analysis(
+                session.workspace,
+                session.model_id,
+                use_llm=True,
+                status_cb=ui.status,
+            )
+            session.refresh_system_prompt()
+            ui.status(f"Analysis done. Manifests: {', '.join(result.get('manifests', [])) or 'none'}")
+            return CommandResult(True)
+        root = ensure_project_memory(session.workspace)
+        files = list_memory_files(session.workspace)
+        ui.status(f"Project memory: {root}")
+        ui.status("Files: " + ", ".join(files))
+        ui.status("Use /project analyze to re-scan.")
+        return CommandResult(True)
+
+    if cmd == "/status":
+        online = lmstudio.is_reachable()
+        ui.status(f"LM Studio: {'online' if online else 'offline'}")
+        ui.status(f"Model: {session.model_id}")
+        ui.status(f"Workspace: {session.workspace.resolve()}")
+        ui.status(f"Permission: {session.permission.value}")
+        sid = session.session_record.id if session.session_record else "—"
+        ui.status(f"Session: {sid}")
+        ui.status(f"Messages in context: {len(session.messages)}")
+        ui.status(f"Global memory file: {GLOBAL_FILE}")
+        return CommandResult(True)
+
+    if cmd == "/plan":
+        if args and args[0].lower() in ("off", "0", "false", "act"):
+            session.planning_mode = False
+        elif args and args[0].lower() in ("on", "1", "true"):
+            session.planning_mode = True
+        else:
+            session.planning_mode = not session.planning_mode
+        state = "PLAN (no tools — outline only)" if session.planning_mode else "ACT (tools enabled)"
+        ui.status(f"Mode → {state}")
+        return CommandResult(True)
+
+    if cmd == "/act":
+        session.planning_mode = False
+        ui.status("Mode → ACT (tools enabled). Send your instruction or 'execute the plan'.")
+        return CommandResult(True)
+
+    if cmd == "/attach":
+        if not args:
+            if session.pending_images:
+                for p in session.pending_images:
+                    ui.status(f"Pending attach: {p.name}")
+                return CommandResult(True)
+            path, err = save_clipboard_image_windows(session.workspace)
+            if path and not err:
+                session.pending_images.append(path)
+                ui.status(
+                    f"Attached {path.name} from clipboard — Win+Shift+S first, then /attach or Ctrl+Shift+V."
+                )
+                return CommandResult(True)
+            ui.status(
+                "Images cannot be Ctrl+V pasted in PowerShell. Copy a screenshot (Win+Shift+S), "
+                "then /attach clipboard, /attach alone, or Ctrl+Shift+V. Or: /attach C:\\path\\file.png"
+            )
+            if err:
+                ui.error(err)
+            return CommandResult(True)
+        sub = args[0].lower()
+        if sub == "clear":
+            session.pending_images.clear()
+            ui.status("Cleared pending images.")
+            return CommandResult(True)
+        if sub == "clipboard":
+            path, err = save_clipboard_image_windows(session.workspace)
+        else:
+            path, err = import_image_file(session.workspace, Path(shlex.join(args)))
+        if err:
+            ui.error(err)
+            return CommandResult(True)
+        assert path is not None
+        session.pending_images.append(path)
+        ui.status(f"Attached {path.name} — sent with your next message (use Gemma 4 / VLM for vision).")
+        return CommandResult(True)
+
+    if cmd == "/permissions":
+        order = [PermissionMode.READ_ONLY, PermissionMode.EDIT, PermissionMode.FULL]
+        idx = order.index(session.permission)
+        session.permission = order[(idx + 1) % len(order)]
+        _rebuild_messages(session)
+        ui.status(f"Permission → {session.permission.value}")
+        return CommandResult(True)
+
+    if cmd == "/workspace":
+        if args:
+            path = Path(shlex.join(args)).expanduser()
+            if not path.is_dir():
+                ui.error(f"Not a directory: {path}")
+                return CommandResult(True)
+            session.workspace = path.resolve()
+            session.backups = BackupStore(session.workspace)
+            ensure_project_memory(session.workspace)
+            _rebuild_messages(session)
+            ui.status(f"Workspace → {session.workspace}")
+        else:
+            ui.status(f"Workspace: {session.workspace.resolve()}")
+        return CommandResult(True)
+
+    if cmd == "/model":
+        try:
+            llms = lmstudio.list_llms()
+        except Exception as e:
+            ui.error(f"Cannot reach LM Studio: {e}")
+            return CommandResult(True)
+        if not args:
+            ui.models_table(llms, session.model_id)
+            ui.status(
+                "Use `/model 2` or `/model qwen` to switch · `/model sync` = match LM Studio's loaded model"
+            )
+            return CommandResult(True)
+        if args[0].lower() == "sync":
+            loaded = [m for m in llms if m.loaded]
+            if not loaded:
+                ui.status("No model is loaded in LM Studio. Use `/model <name>` to choose one.")
+                return CommandResult(True)
+            if len(loaded) == 1:
+                session.model_id = loaded[0]
+                session.persist()
+                ui.status(f"Synced agent → {loaded[0]}")
+                return CommandResult(True)
+            ui.models_table(llms, session.model_id)
+            ui.status("Several models are loaded — pick one with `/model <#>` or `/model <partial-name>`.")
+            return CommandResult(True)
+        try:
+            new_id = lmstudio.resolve_llm_choice(args[0], llms)
+        except ValueError as e:
+            ui.error(str(e))
+            return CommandResult(True)
+        session.model_id = new_id
+        load_msg = ""
+        try:
+            lmstudio.ensure_model_loaded(new_id)
+            load_msg = " (loaded in LM Studio)"
+        except Exception as e:
+            load_msg = f" (could not pre-load: {e})"
+        session.persist()
+        ui.status(f"Model → {new_id}{load_msg}")
+        return CommandResult(True)
+
+    ui.error(f"Unknown command: {cmd}. Try /help")
+    return CommandResult(True)

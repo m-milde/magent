@@ -1,0 +1,184 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""LM Studio discovery and health checks (patterns from gemma_to_comfyui)."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+
+from config import LM_STUDIO_HOST, LLM_TIMEOUT_SEC
+
+LLM_TIMEOUT = LLM_TIMEOUT_SEC
+
+
+@dataclass(frozen=True)
+class LlmInfo:
+    id: str
+    loaded: bool
+    kind: str = "llm"
+    capabilities: tuple[str, ...] = ()
+
+
+def _get(url: str, timeout: int = 10) -> dict:
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+def _post(url: str, body: dict, timeout: int = 600) -> dict:
+    payload = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read()
+        return json.loads(raw) if raw else {}
+
+
+def list_llms() -> list[LlmInfo]:
+    """Chat models as id + loaded flag; skip embedding models."""
+    try:
+        data = _get(f"{LM_STUDIO_HOST}/api/v0/models", timeout=3)["data"]
+        return [
+            LlmInfo(
+                id=m["id"],
+                loaded=m.get("state") == "loaded",
+                kind=str(m.get("type", "llm")),
+                capabilities=tuple(m.get("capabilities") or ()),
+            )
+            for m in data
+            if m.get("type") != "embeddings"
+        ]
+    except Exception:
+        data = _get(f"{LM_STUDIO_HOST}/v1/models", timeout=3)["data"]
+        return [
+            LlmInfo(id=m["id"], loaded=False, kind="llm", capabilities=())
+            for m in data
+            if "embed" not in m["id"].lower()
+        ]
+
+
+def llm_detail(model_id: str) -> LlmInfo | None:
+    for m in list_llms():
+        if m.id == model_id:
+            return m
+    return None
+
+
+def default_llm(llms: list[LlmInfo]) -> LlmInfo | None:
+    if not llms:
+        return None
+    return next((m for m in llms if m.loaded), llms[0])
+
+
+def resolve_llm_choice(choice: str, llms: list[LlmInfo]) -> str:
+    """Exact id, 1-based index, or unique substring match."""
+    ids = [m.id for m in llms]
+    if choice in ids:
+        return choice
+    if choice.isdigit() and 1 <= int(choice) <= len(ids):
+        return ids[int(choice) - 1]
+    needle = choice.lower()
+    matches = [m.id for m in llms if needle in m.id.lower()]
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f"'{choice}' matches several models: {', '.join(matches)}")
+    raise ValueError(f"Model '{choice}' not found.")
+
+
+def is_reachable() -> bool:
+    try:
+        list_llms()
+        return True
+    except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError):
+        return False
+
+
+def pick_model_id(preferred: str | None) -> str | None:
+    """Return model id to use, or None if LM Studio is offline."""
+    try:
+        llms = list_llms()
+    except Exception:
+        return None
+    if not llms:
+        return None
+    if preferred:
+        return resolve_llm_choice(preferred, llms)
+    default = default_llm(llms)
+    return default.id if default else None
+
+
+def load_model(model_id: str, *, timeout: int = 600) -> None:
+    """Ask LM Studio to load a model (same as loading from the Developer UI)."""
+    errors: list[str] = []
+    for path in ("/api/v1/models/load", "/api/v0/models/load"):
+        try:
+            _post(f"{LM_STUDIO_HOST}{path}", {"model": model_id}, timeout=timeout)
+            return
+        except Exception as exc:
+            errors.append(f"{path}: {exc}")
+    raise RuntimeError("; ".join(errors))
+
+
+def ensure_model_loaded(model_id: str) -> None:
+    """Load the model if LM Studio does not already have it in memory."""
+    try:
+        llms = list_llms()
+    except Exception as exc:
+        raise RuntimeError(f"Cannot list models: {exc}") from exc
+    if any(m.id == model_id and m.loaded for m in llms):
+        return
+    if not any(m.id == model_id for m in llms):
+        raise ValueError(f"Model '{model_id}' is not installed in LM Studio.")
+    load_model(model_id)
+
+
+def reconcile_model_choice(session_model_id: str) -> tuple[str, str | None]:
+    """
+  Align agent model with LM Studio when the user ejects/switches outside `/model`.
+
+  Returns (model_id_to_use, optional status message for the user).
+    """
+    try:
+        llms = list_llms()
+    except Exception:
+        return session_model_id, None
+
+    known = {m.id for m in llms}
+    if session_model_id not in known:
+        return session_model_id, (
+            f"Agent model '{session_model_id}' is not in LM Studio. "
+            "Use `/model` to pick an installed model."
+        )
+
+    loaded = [m.id for m in llms if m.loaded]
+    if session_model_id in loaded:
+        return session_model_id, None
+
+    if len(loaded) == 1:
+        only = loaded[0]
+        return only, (
+            f"Agent was set to {session_model_id}, but only {only} is loaded "
+            f"in LM Studio — switching agent to match."
+        )
+
+    if not loaded:
+        return session_model_id, None
+
+    loaded_preview = ", ".join(loaded[:3])
+    if len(loaded) > 3:
+        loaded_preview += ", …"
+    return session_model_id, (
+        f"Agent will use {session_model_id} (not loaded; {loaded_preview} are). "
+        f"LM Studio may load {session_model_id} for this request. "
+        "Use `/model qwen` or `/model sync` to align."
+    )

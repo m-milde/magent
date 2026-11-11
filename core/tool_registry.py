@@ -1,0 +1,316 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from config import PermissionMode
+from security.backups import BackupStore
+from tools import filesystem as fs_tools
+from tools import git as git_tools
+from tools import terminal as shell_tools
+from tools import verification as verify_tools
+
+
+@dataclass
+class ToolContext:
+    workspace: Path
+    permission: PermissionMode
+    backups: BackupStore | None = None
+
+
+def openai_tool_schemas() -> list[dict]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "list_directory",
+                "description": "List files and folders at a path relative to the workspace root.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string", "description": "Relative path; default '.'"}},
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "project_tree",
+                "description": "ASCII tree of project structure (respects depth limit).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "default": "."},
+                        "max_depth": {"type": "integer", "default": 4},
+                    },
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "read_file",
+                "description": "Read a text file from the workspace.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "write_file",
+                "description": "Create or overwrite a text file (backs up existing file first). Path must include the file extension (e.g. index.html).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "content": {"type": "string"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "edit_file",
+                "description": "Replace old_string with new_string in a file (prefer over full write for edits).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "old_string": {"type": "string"},
+                        "new_string": {"type": "string"},
+                        "replace_all": {"type": "boolean", "default": False},
+                    },
+                    "required": ["path", "old_string", "new_string"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "create_directory",
+                "description": "Create a directory (and parents) in the workspace.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "rename_file",
+                "description": "Rename or retarget a file within the workspace (e.g. fix missing extensions).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "old_path": {"type": "string"},
+                        "new_path": {"type": "string", "description": "Full new relative path including extension."},
+                    },
+                    "required": ["old_path", "new_path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "move_file",
+                "description": "Move a file or folder into another directory (e.g. move styles.css into CSS/).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "source_path": {"type": "string"},
+                        "destination_path": {"type": "string", "description": "Target folder or full new path."},
+                    },
+                    "required": ["source_path", "destination_path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "delete_file",
+                "description": "Delete a file (requires user confirmation).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_in_files",
+                "description": "Search for a substring in text files under a directory.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string"},
+                        "path": {"type": "string", "default": "."},
+                    },
+                    "required": ["query"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "verify_file",
+                "description": "Check that a path exists and report size.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "validate_syntax",
+                "description": "Syntax-check Python, JSON, or JavaScript files when supported.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "run_terminal",
+                "description": "Run a PowerShell command in the workspace directory. Requires FULL ACCESS.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command": {"type": "string"},
+                        "timeout_sec": {"type": "integer", "default": 120},
+                    },
+                    "required": ["command"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "git_status",
+                "description": "Git status for the workspace (if repo).",
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "git_diff",
+                "description": "Git diff, optionally for one file.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "git_log",
+                "description": "Recent git commits oneline.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"limit": {"type": "integer", "default": 15}},
+                    "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "git_commit",
+                "description": "Stage all and commit (requires user confirmation).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"message": {"type": "string"}},
+                    "required": ["message"],
+                },
+            },
+        },
+    ]
+
+
+def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, Any]:
+    try:
+        args = json.loads(arguments_json) if arguments_json else {}
+    except json.JSONDecodeError as e:
+        return {"success": False, "error": f"Invalid tool arguments JSON: {e}"}
+
+    ws, perm, backups = ctx.workspace, ctx.permission, ctx.backups
+
+    try:
+        if name == "list_directory":
+            return fs_tools.tool_list_directory(ws, args.get("path", "."), perm)
+        if name == "project_tree":
+            return fs_tools.tool_project_tree(ws, args.get("path", "."), args.get("max_depth", 4))
+        if name == "read_file":
+            return fs_tools.tool_read_file(ws, args["path"], perm)
+        if name == "write_file":
+            return fs_tools.tool_write_file(ws, args["path"], args["content"], perm, backups)
+        if name == "edit_file":
+            return fs_tools.tool_edit_file(
+                ws,
+                args["path"],
+                args["old_string"],
+                args["new_string"],
+                perm,
+                args.get("replace_all", False),
+                backups,
+            )
+        if name == "create_directory":
+            return fs_tools.tool_create_directory(ws, args["path"], perm)
+        if name == "rename_file":
+            return fs_tools.tool_rename_file(
+                ws, args["old_path"], args["new_path"], perm, backups
+            )
+        if name == "move_file":
+            return fs_tools.tool_move_file(
+                ws, args["source_path"], args["destination_path"], perm, backups
+            )
+        if name == "delete_file":
+            return fs_tools.tool_delete_file(ws, args["path"], perm, backups)
+        if name == "search_in_files":
+            return fs_tools.tool_search_in_files(ws, args["query"], args.get("path", "."), permission=perm)
+        if name == "verify_file":
+            return verify_tools.tool_verify_file(ws, args["path"])
+        if name == "validate_syntax":
+            return verify_tools.tool_validate_syntax(ws, args["path"])
+        if name == "run_terminal":
+            return shell_tools.tool_run_terminal(ws, args["command"], perm, args.get("timeout_sec", 120))
+        if name == "git_status":
+            return git_tools.tool_git_status(ws, perm)
+        if name == "git_diff":
+            return git_tools.tool_git_diff(ws, args.get("path"), perm)
+        if name == "git_log":
+            return git_tools.tool_git_log(ws, args.get("limit", 15), perm)
+        if name == "git_commit":
+            return git_tools.tool_git_commit(ws, args["message"], perm)
+    except KeyError as e:
+        return {"success": False, "error": f"Missing required argument: {e}"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+    return {"success": False, "error": f"Unknown tool: {name}"}

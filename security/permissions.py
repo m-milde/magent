@@ -1,0 +1,28 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+from config import PermissionMode
+
+
+def can_read(_mode: PermissionMode) -> bool:
+    return True
+
+
+def can_write(mode: PermissionMode) -> bool:
+    return mode in (PermissionMode.EDIT, PermissionMode.FULL)
+
+
+def can_run_shell(mode: PermissionMode) -> bool:
+    return mode == PermissionMode.FULL
+
+
+def mode_label(mode: PermissionMode) -> str:
+    return {
+        PermissionMode.READ_ONLY: "READ ONLY",
+        PermissionMode.EDIT: "EDIT MODE",
+        PermissionMode.FULL: "FULL ACCESS",
+    }[mode]

@@ -1,0 +1,107 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+#!/usr/bin/env python3
+"""mAgent — interactive terminal agent (LM Studio, local-only)."""
+
+from __future__ import annotations
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.history import FileHistory
+
+from config import AGENT_STATE_DIR
+from core.startup import bootstrap, parse_args
+from core.terminal_env import configure_stdio_utf8
+from interface.commands import handle_slash_command
+from interface.terminal_ui import AgentUI, console, prompt_markup
+from interface.textual_app import run_textual_app
+from memory.project_memory import load_project_memory_summary
+
+
+def main_classic(session, model_id, workspace, permission, lm_online) -> int:
+    ui = AgentUI()
+    ui.show_splash(
+        model_id=model_id,
+        workspace=workspace,
+        permission=permission,
+        lm_online=lm_online,
+    )
+    if load_project_memory_summary(workspace):
+        ui.status("Project memory loaded.")
+    else:
+        ui.status("Tip: /project analyze to refresh memory.")
+
+    history_path = AGENT_STATE_DIR / "input_history"
+    prompt_session = PromptSession(history=FileHistory(str(history_path)), multiline=False)
+    console.print("[muted]Classic UI.[/] Use [accent]run.bat[/] without [accent]--classic[/] for full-screen layout.\n")
+    console.print("[muted]Ready.[/] Describe a task or [accent]/help[/].\n")
+
+    while True:
+        try:
+            line = prompt_session.prompt(prompt_markup()).strip()
+        except (EOFError, KeyboardInterrupt):
+            session.persist()
+            console.print("\n[muted]Goodbye.[/]")
+            return 0
+
+        if not line:
+            continue
+
+        if line.startswith("/"):
+            result = handle_slash_command(line, session=session, ui=ui)
+            if result.should_exit:
+                console.print("[muted]Goodbye.[/]")
+                return 0
+            continue
+
+        ui.user_input_echo(line)
+        images = list(session.pending_images)
+        session.pending_images.clear()
+        run = session.run_turn(line, ui, image_paths=images)
+        session.persist(last_user_preview=line)
+        if run.error:
+            ui.error(run.error)
+        elif run.finished and not run.assistant_text:
+            ui.status("Done (no text response).")
+
+
+def main() -> int:
+    configure_stdio_utf8()
+    args = parse_args()
+    use_classic = args.classic and not args.tui
+
+    def status(msg: str) -> None:
+        if use_classic:
+            console.print(f"[dim]{msg}[/]")
+
+    session, model_id, workspace, permission, lm_online, err = bootstrap(
+        args, status_cb=status if use_classic else None
+    )
+    if err:
+        if use_classic:
+            AgentUI().error(err)
+        else:
+            import sys
+
+            print(err, file=sys.stderr)
+        return 1
+
+    assert session and model_id and workspace and permission is not None
+
+    if use_classic:
+        return main_classic(session, model_id, workspace, permission, lm_online)
+
+    run_textual_app(
+        session,
+        model_id=model_id,
+        workspace=workspace,
+        permission=permission,
+        lm_online=lm_online,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

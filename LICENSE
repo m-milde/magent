@@ -1,21 +1,63 @@
-MIT License
+mAgent — Free Use License v1.0
 
-Copyright (c) 2026 M.Milde
+Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This license applies to the mAgent project in this repository:
+source code, documentation, and setup assets produced from this tree, unless a
+file explicitly states otherwise.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Third-party runtime dependencies (for example packages in `.venv`) remain under
+their own licenses.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+---------------------------------------------------------------------------
+1. GRANT OF USE
+---------------------------------------------------------------------------
+
+Permission is granted, free of charge, to obtain and use this software and
+associated documentation for personal, educational, or internal purposes, subject
+to the restrictions below.
+
+---------------------------------------------------------------------------
+2. RESTRICTIONS — YOU MAY NOT
+---------------------------------------------------------------------------
+
+Without prior written permission from M.Milde <m.milde@gmail.com>, you may NOT:
+
+  (a) Sell, rent, lease, sublicense, or otherwise commercialize this software
+      or any substantial copy or portion of it;
+
+  (b) Use this software, or any derivative of it, as the primary paid product
+      or service you charge for;
+
+  (c) Rebrand, repackage, or redistribute it under your own name, logo, or
+      trademark, or remove or alter copyright or license notices;
+
+  (d) Publish a fork or mirror that presents this work as your own or omits
+      attribution to M.Milde;
+
+  (e) Redistribute source or binary copies except unmodified sharing with this
+      LICENSE and copyright notices intact, pointing to the official source
+      at https://github.com/mmilde-tech/magent
+
+---------------------------------------------------------------------------
+3. PERMITTED SHARING
+---------------------------------------------------------------------------
+
+You MAY share unmodified copies with this LICENSE intact, without charging for
+the software itself, and without misrepresenting authorship.
+
+---------------------------------------------------------------------------
+4. NO WARRANTY
+---------------------------------------------------------------------------
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. IN NO EVENT
+SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM ARISING FROM USE OF THE
 SOFTWARE.
+
+---------------------------------------------------------------------------
+5. CONTACT
+---------------------------------------------------------------------------
+
+Licensing exceptions or written permission:
+  M.Milde <m.milde@gmail.com>

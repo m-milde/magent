@@ -1,0 +1,102 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from config import AUTO_ANALYZE_ON_START, AppConfig, PermissionMode, ensure_dirs
+from core import lmstudio
+from core.execution_loop import AgentSession
+from memory.global_memory import ensure_global_memory
+from memory.project_analyzer import memory_is_stale, run_project_analysis
+from memory.project_memory import ensure_project_memory, load_project_memory_summary
+from memory.session_memory import SessionRecord
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="mAgent (LM Studio)")
+    parser.add_argument("-w", "--workspace", type=Path, default=None)
+    parser.add_argument("-m", "--model", default=None)
+    parser.add_argument("--read-only", action="store_true")
+    parser.add_argument("--resume", metavar="SESSION_ID", default=None)
+    parser.add_argument(
+        "--classic",
+        action="store_true",
+        help="Rich + prompt_toolkit UI (also auto-selected in legacy PowerShell/cmd)",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Force full-screen Textual UI (best in Windows Terminal)",
+    )
+    parser.add_argument(
+        "--no-analyze",
+        action="store_true",
+        help="Skip automatic project memory analysis on startup",
+    )
+    parser.add_argument(
+        "--analyze",
+        action="store_true",
+        help="Force project analysis on startup",
+    )
+    return parser.parse_args()
+
+
+def bootstrap(
+    args: argparse.Namespace,
+    status_cb=None,
+) -> tuple[AgentSession | None, str | None, Path | None, PermissionMode | None, bool, str | None]:
+    """
+    Returns (session, model_id, workspace, permission, lm_online, error_message).
+    """
+    ensure_dirs()
+    ensure_global_memory()
+
+    workspace = (args.workspace or Path.cwd()).resolve()
+    ensure_project_memory(workspace)
+
+    permission = PermissionMode.READ_ONLY if args.read_only else PermissionMode.EDIT
+    online = lmstudio.is_reachable()
+    model_id = lmstudio.pick_model_id(args.model)
+    if online and not model_id:
+        return None, None, None, None, online, "LM Studio is up but no chat models were found."
+    if not online:
+        return None, None, None, None, False, "Cannot reach LM Studio at port 1234."
+
+    session_record: SessionRecord | None = None
+    if args.resume:
+        session_record = SessionRecord.load(args.resume)
+        if not session_record:
+            return None, None, None, None, online, f"Session not found: {args.resume}"
+        workspace = Path(session_record.workspace)
+        model_id = session_record.model_id or model_id
+        permission = PermissionMode(session_record.permission)
+
+    do_analyze = args.analyze or (AUTO_ANALYZE_ON_START and not args.no_analyze and memory_is_stale(workspace))
+    if do_analyze:
+        import sys
+
+        if status_cb:
+            status_cb("Analyzing project for memory…")
+        else:
+            print("[mAgent] Analyzing project memory…", file=sys.stderr)
+        run_project_analysis(workspace, model_id, use_llm=True, status_cb=status_cb)
+
+    if not session_record:
+        session_record = SessionRecord.new(workspace, model_id, permission)
+        session_record.save()
+
+    session = AgentSession(
+        workspace=workspace,
+        model_id=model_id,
+        permission=permission,
+        session_record=session_record,
+        messages=session_record.messages if session_record.messages else [],
+    )
+
+    _ = load_project_memory_summary(workspace)
+    return session, model_id, workspace, permission, online, None

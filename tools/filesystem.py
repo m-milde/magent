@@ -1,0 +1,332 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+from config import PermissionMode
+from security.backups import BackupStore
+from security.permissions import can_write
+from security.workspace_guard import resolve_in_workspace
+
+MAX_READ_BYTES = 512_000
+MAX_LIST_ENTRIES = 200
+
+
+def _ok(data: dict) -> dict:
+    return {"success": True, **data}
+
+
+def _err(message: str) -> dict:
+    return {"success": False, "error": message}
+
+
+def tool_list_directory(
+    workspace: Path,
+    path: str = ".",
+    permission: PermissionMode = PermissionMode.EDIT,
+) -> dict:
+    try:
+        root = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not root.is_dir():
+        return _err(f"Not a directory: {root}")
+    entries: list[dict] = []
+    try:
+        for i, child in enumerate(sorted(root.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))):
+            if i >= MAX_LIST_ENTRIES:
+                entries.append({"name": "...", "type": "truncated", "note": f"listing capped at {MAX_LIST_ENTRIES}"})
+                break
+            rel = os.path.relpath(child, workspace.resolve())
+            entries.append(
+                {
+                    "name": child.name,
+                    "path": rel,
+                    "type": "directory" if child.is_dir() else "file",
+                }
+            )
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": str(root), "entries": entries, "count": len(entries)})
+
+
+def tool_read_file(workspace: Path, path: str, permission: PermissionMode = PermissionMode.EDIT) -> dict:
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not target.is_file():
+        return _err(f"Not a file: {target}")
+    try:
+        size = target.stat().st_size
+        if size > MAX_READ_BYTES:
+            return _err(f"File too large ({size} bytes). Max {MAX_READ_BYTES}.")
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": path, "size": size, "content": text})
+
+
+def tool_write_file(
+    workspace: Path,
+    path: str,
+    content: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    backups: BackupStore | None = None,
+) -> dict:
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    rel = path.replace("\\", "/")
+    backup_path = None
+    if backups:
+        backup_path = backups.backup_before_write(target, rel, "write_file")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8", newline="\n")
+        written = len(content.encode("utf-8"))
+    except OSError as e:
+        return _err(str(e))
+    out: dict = {"path": path, "bytes_written": written, "created_or_updated": True}
+    if backup_path:
+        out["backup"] = str(backup_path)
+    return _ok(out)
+
+
+def tool_edit_file(
+    workspace: Path,
+    path: str,
+    old_string: str,
+    new_string: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    replace_all: bool = False,
+    backups: BackupStore | None = None,
+) -> dict:
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not target.is_file():
+        return _err(f"Not a file: {path}")
+    rel = path.replace("\\", "/")
+    if backups:
+        backups.backup_before_write(target, rel, "edit_file")
+    try:
+        text = target.read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        return _err(str(e))
+    if old_string not in text:
+        return _err("old_string not found in file (read file and try a smaller unique snippet).")
+    if replace_all:
+        updated = text.replace(old_string, new_string)
+        count = text.count(old_string)
+    else:
+        updated = text.replace(old_string, new_string, 1)
+        count = 1
+    try:
+        target.write_text(updated, encoding="utf-8", newline="\n")
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": path, "replacements": count})
+
+
+def tool_rename_file(
+    workspace: Path,
+    old_path: str,
+    new_path: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    backups: BackupStore | None = None,
+) -> dict:
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        src = resolve_in_workspace(workspace, old_path)
+        dst = resolve_in_workspace(workspace, new_path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not src.exists():
+        return _err(f"Source not found: {old_path}")
+    if dst.exists():
+        return _err(f"Destination already exists: {new_path} — pick another name or remove it first.")
+    rel_old = old_path.replace("\\", "/")
+    if src.is_file() and backups:
+        backups.backup_before_write(src, rel_old, "rename_file")
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        src.rename(dst)
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"from": old_path, "to": new_path, "renamed": True})
+
+
+def tool_move_file(
+    workspace: Path,
+    source_path: str,
+    destination_path: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    backups: BackupStore | None = None,
+) -> dict:
+    """Move file or directory to a new path (file → dir/file or dir → dir)."""
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        src = resolve_in_workspace(workspace, source_path)
+        dst = resolve_in_workspace(workspace, destination_path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not src.exists():
+        return _err(f"Source not found: {source_path}")
+    if dst.exists() and dst.is_file():
+        return _err(f"Destination file already exists: {destination_path}")
+    if src.is_file():
+        rel = source_path.replace("\\", "/")
+        if backups:
+            backups.backup_before_write(src, rel, "move_file")
+        try:
+            if dst.is_dir():
+                dst = dst / src.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+        except OSError as e:
+            return _err(str(e))
+        rel_to = os.path.relpath(dst, workspace.resolve()).replace("\\", "/")
+        return _ok({"from": source_path, "to": rel_to, "moved": True})
+    if src.is_dir():
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+        except OSError as e:
+            return _err(str(e))
+        return _ok({"from": source_path, "to": destination_path, "moved": True})
+    return _err("Unsupported source type.")
+
+
+def tool_create_directory(
+    workspace: Path,
+    path: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+) -> dict:
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": path, "created": True})
+
+
+def tool_delete_file(
+    workspace: Path,
+    path: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    backups: BackupStore | None = None,
+) -> dict:
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not target.is_file():
+        return _err(f"Not a file: {path}")
+    rel = path.replace("\\", "/")
+    if backups:
+        backups.backup_before_write(target, rel, "delete_file")
+    try:
+        target.unlink()
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": path, "deleted": True})
+
+
+def tool_project_tree(workspace: Path, path: str = ".", max_depth: int = 4) -> dict:
+    try:
+        root = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not root.is_dir():
+        return _err(f"Not a directory: {path}")
+    skip = {".git", "node_modules", ".venv", "venv", "__pycache__", ".local-agent"}
+    lines: list[str] = []
+
+    def walk(dir_path: Path, depth: int, prefix: str) -> None:
+        if depth > max_depth:
+            lines.append(f"{prefix}…")
+            return
+        try:
+            children = sorted(dir_path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+        except OSError:
+            return
+        for i, child in enumerate(children):
+            if child.name in skip and child.is_dir():
+                continue
+            last = i == len(children) - 1
+            branch = "└── " if last else "├── "
+            lines.append(f"{prefix}{branch}{child.name}{'/' if child.is_dir() else ''}")
+            if child.is_dir():
+                ext = "    " if last else "│   "
+                walk(child, depth + 1, prefix + ext)
+
+    lines.append(f"{root.name}/")
+    walk(root, 1, "")
+    tree = "\n".join(lines[:400])
+    return _ok({"path": path, "tree": tree, "truncated": len(lines) > 400})
+
+
+def tool_search_in_files(
+    workspace: Path,
+    query: str,
+    path: str = ".",
+    max_matches: int = 40,
+    permission: PermissionMode = PermissionMode.EDIT,
+) -> dict:
+    try:
+        root = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not query.strip():
+        return _err("Empty search query.")
+    matches: list[dict] = []
+    skip_dirs = {".git", "node_modules", ".venv", "venv", "__pycache__"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for name in filenames:
+            fp = Path(dirpath) / name
+            if fp.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".exe", ".dll", ".safetensors"}:
+                continue
+            try:
+                if fp.stat().st_size > MAX_READ_BYTES:
+                    continue
+                text = fp.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if query not in text:
+                continue
+            rel = os.path.relpath(fp, workspace.resolve())
+            line_hits = []
+            for i, line in enumerate(text.splitlines(), 1):
+                if query in line:
+                    line_hits.append({"line": i, "text": line.strip()[:200]})
+                if len(line_hits) >= 5:
+                    break
+            matches.append({"path": rel, "lines": line_hits})
+            if len(matches) >= max_matches:
+                break
+        if len(matches) >= max_matches:
+            break
+    return _ok({"query": query, "matches": matches, "truncated": len(matches) >= max_matches})

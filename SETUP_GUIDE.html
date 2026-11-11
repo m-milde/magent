@@ -1,0 +1,1273 @@
+<!--
+  Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+  mAgent — local LM Studio coding agent — See LICENSE.
+-->
+
+<!DOCTYPE html>
+
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+
+<meta name="description" content="mAgent setup: LM Studio, Python agent, workspace tools, sessions, and full-screen Textual UI — fully local coding assistant.">
+
+<title>mAgent — Setup Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
+
+<style>
+
+  :root {
+
+    --bg: #0c0e14;
+
+    --bg-elevated: #12151c;
+
+    --panel: #181c26;
+
+    --panel-hover: #1e2430;
+
+    --border: #2e3548;
+
+    --border-subtle: #252b3a;
+
+    --text: #dfe4ee;
+
+    --text-secondary: #a3adc0;
+
+    --muted: #778196;
+
+    --accent: #6b9fff;
+
+    --accent-2: #a78bfa;
+
+    --accent-soft: rgba(107, 159, 255, 0.12);
+
+    --ok: #3dd68c;
+
+    --warn: #f5c542;
+
+    --code-bg: #0a0c10;
+
+    --focus-ring: 0 0 0 3px rgba(107, 159, 255, 0.45);
+
+    --radius: 12px;
+
+    --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+
+    --font: "DM Sans", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --heading: #e8ecf4;
+    --body: #96a0b5;
+
+    --mono: "Cascadia Code", Consolas, "Courier New", monospace;
+
+    --content-max: 720px;
+
+    --toc-width: 240px;
+
+    --topbar-h: 52px;
+
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  @media (prefers-reduced-motion: reduce) {
+
+    html { scroll-behavior: auto; }
+
+    *, *::before, *::after { transition: none !important; }
+
+  }
+
+  body {
+
+    margin: 0;
+
+    background: var(--bg);
+
+    color: var(--text);
+
+    font: 20px/1.9 var(--font);
+    color: var(--body);
+
+    -webkit-font-smoothing: antialiased;
+
+    overflow-x: clip;
+
+  }
+
+  :focus-visible {
+
+    outline: none;
+
+    box-shadow: var(--focus-ring);
+
+    border-radius: 4px;
+
+  }
+
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+  a:hover { color: #9ec4ff; }
+
+  .skip-link {
+
+    position: absolute;
+
+    left: -9999px;
+
+    top: 12px;
+
+    z-index: 1000;
+
+    padding: 10px 16px;
+
+    background: var(--accent);
+
+    color: #0c0e14;
+
+    font-weight: 600;
+
+    border-radius: 8px;
+
+  }
+
+  .skip-link:focus { left: 12px; }
+
+  /* —— Top bar: progress + mobile menu —— */
+
+  .topbar {
+
+    position: sticky;
+
+    top: 0;
+
+    z-index: 50;
+
+    height: var(--topbar-h);
+
+    display: flex;
+
+    align-items: center;
+
+    gap: 16px;
+
+    padding: 0 20px;
+
+    background: rgba(12, 14, 20, 0.92);
+
+    border-bottom: 1px solid var(--border-subtle);
+
+    backdrop-filter: blur(12px);
+
+  }
+
+  .topbar-title {
+
+    font-size: 0.9rem;
+
+    font-weight: 600;
+
+    color: var(--text-secondary);
+
+    white-space: nowrap;
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    flex: 0 1 auto;
+
+    min-width: 0;
+
+  }
+
+  .topbar-progress { flex: 1; min-width: 120px; max-width: 400px; }
+
+  .progress-bar {
+
+    height: 5px;
+
+    background: var(--panel);
+
+    border-radius: 3px;
+
+    overflow: hidden;
+
+  }
+
+  .progress-fill {
+
+    height: 100%;
+
+    width: 0;
+
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+
+    transition: width 0.35s ease;
+
+  }
+
+  .progress-label { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+
+  .toc-toggle {
+
+    display: none;
+
+    flex-shrink: 0;
+
+    padding: 8px 14px;
+
+    background: var(--panel);
+
+    border: 1px solid var(--border);
+
+    border-radius: 8px;
+
+    color: var(--text);
+
+    font: inherit;
+
+    font-size: 0.95rem;
+
+    line-height: 1.45;
+
+    cursor: pointer;
+
+  }
+
+  .toc-toggle:hover { background: var(--panel-hover); border-color: var(--accent); }
+
+  /* —— Hero —— */
+
+  header.hero {
+    padding: 56px 24px 48px;
+    text-align: center;
+    background: linear-gradient(180deg, #141a2e 0%, var(--bg) 100%);
+    border-bottom: 1px solid var(--border);
+  }
+
+  header.hero h1 {
+    margin: 0 0 16px;
+    font-size: clamp(2rem, 4.5vw, 2.85rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: var(--heading);
+    line-height: 1.15;
+  }
+
+  header.hero .lead {
+    margin: 0 auto;
+    max-width: 42rem;
+    color: var(--muted);
+    font-size: 1.15rem;
+    line-height: 1.85;
+    font-weight: 400;
+  }
+  header.hero .lead strong { color: var(--text-secondary); font-weight: 600; }
+
+  .guide-edition {
+    display: inline-block;
+    margin-top: 20px;
+    padding: 6px 14px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--muted);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.2);
+  }
+
+  .flow {
+
+    display: flex;
+
+    flex-wrap: wrap;
+
+    justify-content: center;
+
+    align-items: center;
+
+    gap: 8px 10px;
+
+    margin-top: 24px;
+
+  }
+
+  .flow span {
+
+    background: var(--panel);
+
+    border: 1px solid var(--border-subtle);
+
+    padding: 6px 12px;
+
+    border-radius: 999px;
+
+    font-size: 0.85rem;
+
+    color: var(--text-secondary);
+
+  }
+
+  .flow b { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+
+  /* —— Layout: TOC + content —— */
+
+  .page-shell {
+
+    display: grid;
+
+    grid-template-columns: var(--toc-width) minmax(0, 1fr);
+
+    gap: 0;
+
+    max-width: 1180px;
+
+    margin: 0 auto;
+
+    padding: 0 20px 64px;
+
+    align-items: start;
+
+    min-width: 0;
+
+  }
+
+  .toc-panel {
+
+    position: sticky;
+
+    top: calc(var(--topbar-h) + 20px);
+
+    max-height: calc(100vh - var(--topbar-h) - 40px);
+
+    overflow-y: auto;
+
+    padding: 24px 16px 24px 0;
+
+    scrollbar-width: thin;
+
+    scrollbar-color: var(--border) transparent;
+
+  }
+
+  .toc-panel h2 {
+
+    margin: 0 0 12px;
+
+    font-size: 0.7rem;
+
+    text-transform: uppercase;
+
+    letter-spacing: 0.08em;
+
+    color: var(--muted);
+
+    font-weight: 600;
+
+  }
+
+  .toc-nav { display: flex; flex-direction: column; gap: 2px; }
+
+  .toc-nav a {
+
+    display: block;
+
+    padding: 6px 10px;
+
+    border-radius: 8px;
+
+    color: var(--text-secondary);
+
+    text-decoration: none;
+
+    font-size: 0.95rem;
+
+    line-height: 1.45;
+
+    transition: background 0.15s, color 0.15s;
+
+  }
+
+  .toc-nav a:hover {
+
+    background: var(--accent-soft);
+
+    color: var(--text);
+
+  }
+
+  .toc-nav a.active {
+
+    background: var(--accent-soft);
+
+    color: var(--accent);
+
+    font-weight: 600;
+
+  }
+
+  .toc-nav .toc-group {
+
+    margin-top: 14px;
+
+    padding-top: 12px;
+
+    border-top: 1px solid var(--border-subtle);
+
+  }
+
+  .toc-nav .toc-group-label {
+
+    font-size: 0.68rem;
+
+    text-transform: uppercase;
+
+    letter-spacing: 0.06em;
+
+    color: var(--muted);
+
+    padding: 0 10px 6px;
+
+    font-weight: 600;
+
+  }
+
+  .toc-nav .toc-indent { padding-left: 18px; font-size: 0.84rem; }
+
+  main.content {
+
+    padding: 28px 0 0 32px;
+
+    min-width: 0;
+
+    max-width: calc(var(--content-max) + 48px);
+
+  }
+
+  @media (max-width: 960px) {
+
+    .page-shell { grid-template-columns: 1fr; padding-bottom: 80px; }
+
+    .toc-panel {
+
+      position: fixed;
+
+      inset: var(--topbar-h) 0 0 auto;
+
+      width: min(300px, 88vw);
+
+      max-height: none;
+
+      background: var(--bg-elevated);
+
+      border-right: 1px solid var(--border);
+
+      box-shadow: var(--shadow);
+
+      padding: 20px 16px;
+
+      z-index: 40;
+
+      transform: translateX(-105%);
+
+      transition: transform 0.25s ease;
+
+    }
+
+    .toc-panel.open { transform: translateX(0); }
+
+    .toc-backdrop {
+
+      display: none;
+
+      position: fixed;
+
+      inset: var(--topbar-h) 0 0 0;
+
+      background: rgba(0, 0, 0, 0.5);
+
+      z-index: 35;
+
+    }
+
+    .toc-backdrop.open { display: block; }
+
+    .toc-toggle { display: inline-flex; align-items: center; gap: 6px; }
+
+    main.content { padding: 24px 0 0; max-width: none; }
+
+  }
+
+  /* —— Cards & steps —— */
+
+  .card-title {
+    margin: 0 0 18px;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--heading);
+    letter-spacing: -0.02em;
+  }
+
+  .card {
+
+    background: var(--panel);
+
+    border: 1px solid var(--border-subtle);
+
+    border-radius: var(--radius);
+
+    padding: 28px 30px;
+
+    margin: 0 0 28px;
+
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+
+    min-width: 0;
+
+    max-width: 100%;
+
+  }
+
+  .step {
+    display: block;
+    scroll-margin-top: calc(var(--topbar-h) + 16px);
+  }
+  .step h2 {
+    margin: 0 0 1.35rem;
+    padding: 0;
+    border: none;
+    font-size: 1.55rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--heading);
+    letter-spacing: -0.02em;
+  }
+
+  .step .card-body,
+  .step > ol,
+  .step > p,
+  .step > div:not(.code):not(.tip):not(.note):not(.warn):not(.table-wrap) {
+    color: var(--body);
+  }
+  .section-title {
+    margin: 3.25rem 0 1.35rem;
+    padding: 0;
+    border: none;
+    font-size: 1.65rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    scroll-margin-top: calc(var(--topbar-h) + 16px);
+    color: var(--heading);
+    line-height: 1.35;
+  }
+
+  .section-title:first-child { margin-top: 0; }
+
+  .sub-block {
+
+    margin-top: 28px;
+
+    padding-top: 24px;
+
+    border-top: 1px solid var(--border-subtle);
+
+    min-width: 0;
+
+  }
+
+  .sub-block h3 { margin-top: 0; }
+
+  h3 {
+    margin: 1.75rem 0 0.75rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--heading);
+  }
+
+  h2[style] { font-size: 1.35rem; margin: 0 0 12px; }
+
+  p { margin: 0 0 1.15em; color: var(--body); font-size: 1.05rem; line-height: 1.9; }
+
+  p:last-child { margin-bottom: 0; }
+
+  ol, ul { padding-left: 1.5rem; margin: 0.85em 0 1.35em; color: var(--body); font-size: 1.05rem; line-height: 1.95; }
+
+  li { margin: 0.65em 0; line-height: 1.95; padding-left: 0.15em; }
+
+  li::marker { color: var(--muted); font-weight: 500; }
+
+  code {
+
+    font-family: var(--mono);
+
+    background: var(--bg-elevated);
+
+    padding: 2px 7px;
+
+    border-radius: 5px;
+
+    font-size: 0.88em;
+
+    color: #d4daf0;
+
+    border: 1px solid var(--border-subtle);
+
+  }
+
+  .code {
+
+    position: relative;
+
+    display: block;
+
+    width: 100%;
+
+    max-width: 100%;
+
+    background: var(--code-bg);
+
+    border: 1px solid var(--border-subtle);
+
+    border-radius: 10px;
+
+    margin: 14px 0;
+
+    overflow: hidden;
+
+    box-sizing: border-box;
+
+  }
+
+  .code pre {
+
+    margin: 0;
+
+    padding: 16px 5.5rem 16px 16px;
+
+    max-width: 100%;
+
+    overflow-x: auto;
+
+    overflow-y: hidden;
+
+    -webkit-overflow-scrolling: touch;
+
+    white-space: pre;
+
+    font: 13.5px/1.55 var(--mono);
+
+    color: #d8dcf0;
+
+  }
+
+  .code .comment { color: #6d758f; }
+
+  .copy {
+
+    position: absolute;
+
+    top: 10px;
+
+    right: 10px;
+
+    background: var(--panel);
+
+    color: var(--muted);
+
+    border: 1px solid var(--border);
+
+    border-radius: 6px;
+
+    padding: 5px 12px;
+
+    font-size: 0.78rem;
+
+    font-family: var(--font);
+
+    cursor: pointer;
+
+  }
+
+  .copy:hover { color: var(--text); border-color: var(--accent); background: var(--panel-hover); }
+
+  .note, .warn, .tip {
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin: 1.35em 0;
+    font-size: 1rem;
+    line-height: 1.9;
+    color: var(--body);
+    border: none;
+  }
+
+  .note { background: rgba(107, 159, 255, 0.08); }
+
+  .tip { background: rgba(61, 214, 140, 0.08); }
+
+  .warn { background: rgba(245, 197, 66, 0.1); }
+
+  .table-wrap {
+
+    overflow-x: auto;
+
+    margin: 14px 0;
+
+    border: 1px solid var(--border-subtle);
+
+    border-radius: 10px;
+
+  }
+
+  table {
+
+    width: 100%;
+
+    border-collapse: collapse;
+
+    font-size: 0.98rem;
+
+    margin: 0;
+
+  }
+
+  th, td {
+
+    text-align: left;
+
+    padding: 14px 16px;
+
+    line-height: 1.65;
+
+    border-bottom: 1px solid var(--border-subtle);
+
+    vertical-align: top;
+
+  }
+
+  tr:last-child th, tr:last-child td { border-bottom: none; }
+
+  th {
+
+    color: var(--muted);
+
+    font-weight: 600;
+
+    font-size: 0.75rem;
+
+    text-transform: uppercase;
+
+    letter-spacing: 0.05em;
+
+    background: var(--bg-elevated);
+
+  }
+
+  tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
+
+  td { color: var(--text-secondary); }
+
+  td code { font-size: 0.85em; }
+
+  .btn {
+
+    display: inline-block;
+
+    margin: 6px 8px 6px 0;
+
+    padding: 9px 16px;
+
+    background: var(--bg-elevated);
+
+    border: 1px solid var(--border);
+
+    border-radius: 8px;
+
+    text-decoration: none;
+
+    color: var(--text);
+
+    font-size: 0.9rem;
+
+    transition: border-color 0.15s, background 0.15s;
+
+  }
+
+  .btn:hover { border-color: var(--accent); background: var(--panel-hover); color: var(--text); }
+
+  .tools {
+
+    display: grid;
+
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+
+    gap: 12px;
+
+    margin: 14px 0;
+
+  }
+
+  .tool {
+
+    background: var(--bg-elevated);
+
+    border: 1px solid var(--border-subtle);
+
+    border-radius: 10px;
+
+    padding: 14px 16px;
+
+  }
+
+  .tool b { display: block; margin-bottom: 4px; color: var(--text); font-size: 0.95rem; }
+
+  .tool small { color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
+
+  .muted { color: var(--muted); font-size: 0.98rem; line-height: 1.85; }
+
+  footer {
+
+    text-align: center;
+
+    color: var(--muted);
+
+    font-size: 0.85rem;
+
+    padding: 32px 24px;
+
+    border-top: 1px solid var(--border-subtle);
+
+    margin-top: 24px;
+
+  }
+
+  footer a { color: var(--muted); }
+
+</style>
+
+</head>
+
+<body>
+
+<a class="skip-link" href="#main-content">Skip to content</a>
+
+<div class="topbar" role="banner">
+  <span class="topbar-title">mAgent</span>
+  <button type="button" class="toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc-panel">Sections</button>
+</div>
+
+<div class="toc-backdrop" id="toc-backdrop" hidden></div>
+
+<header class="hero">
+
+  <h1>mAgent</h1>
+
+  <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs. Works alongside your existing <strong>ComfyUI</strong> image pipeline.</p>
+
+  <div class="flow" aria-label="Agent pipeline">
+
+    <span>Your task</span><b>→</b>
+
+    <span>mAgent</span><b>→</b>
+
+    <span>LM Studio</span><b>→</b>
+
+    <span>Tools</span><b>→</b>
+
+    <span>Your files</span>
+
+  </div>
+
+  <p class="guide-edition">Install root · your-clone/magent · Open this file in a browser · Ctrl+F5 to refresh</p>
+
+</header>
+
+<div class="page-shell">
+
+  <aside class="toc-panel" id="toc-panel" aria-label="Table of contents">
+
+    <h2>On this page</h2>
+
+    <nav class="toc-nav" id="toc-nav">
+
+      <a href="#overview">Overview</a>
+
+      <div class="toc-group">
+        <div class="toc-group-label">Setup (1–7)</div>
+        <a href="#step-1" class="toc-indent">1. LM Studio</a>
+        <a href="#step-2" class="toc-indent">2. Python &amp; venv</a>
+        <a href="#step-3" class="toc-indent">3. Install agent</a>
+        <a href="#step-4" class="toc-indent">4. Pick a model</a>
+        <a href="#step-5" class="toc-indent">5. First run</a>
+        <a href="#step-6" class="toc-indent">6. Workspace &amp; memory</a>
+        <a href="#step-7" class="toc-indent">7. Backup folder</a>
+      </div>
+
+      <div class="toc-group">
+        <div class="toc-group-label">Daily use</div>
+        <a href="#daily">Every day</a>
+        <a href="#ui-modes">UI modes</a>
+        <a href="#commands">Slash commands</a>
+        <a href="#permissions">Permissions</a>
+      </div>
+
+      <div class="toc-group">
+        <div class="toc-group-label">Workflows</div>
+        <a href="#agent-tasks">Example tasks</a>
+        <a href="#packages">Package installs</a>
+        <a href="#sessions">Sessions &amp; rollback</a>
+        <a href="#git-memory">Git &amp; memory</a>
+        <a href="#troubleshoot">Troubleshooting</a>
+      </div>
+
+    </nav>
+
+  </aside>
+
+  <main id="main-content" class="content">
+  <div class="card" id="overview">
+
+    <h2 class="card-title">What you need</h2>
+
+    <p>Install root on this PC: <code>your-clone/magent</code> (always quote the path in PowerShell because of the space).</p>
+
+    <div class="tools">
+      <div class="tool"><b>Windows 10 / 11</b><small>64-bit · Windows Terminal recommended</small></div>
+      <div class="tool"><b>Python 3.11+</b><small>3.12 tested · from python.org or Microsoft Store</small></div>
+      <div class="tool"><b>LM Studio</b><small>Local server on port <code>1234</code></small></div>
+      <div class="tool"><b>Tool-capable LLM</b><small>Qwen 2.5 Coder, etc. · Gemma may be weak on tools</small></div>
+    </div>
+
+    <h3>How this fits your other local AI</h3>
+    <p class="muted">Your <code>E:\work\Visual generator</code> setup uses LM Studio + ComfyUI for images. <b>mAgent</b> reuses the same LM Studio server pattern but talks to your <b>source projects</b> (websites, apps, scripts) instead of ComfyUI.</p>
+
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Component</th><th scope="col">Role</th></tr></thead>
+      <tbody>
+      <tr><td><code>main.py</code></td><td>Starts the agent (Textual UI by default)</td></tr>
+      <tr><td><code>run.bat</code></td><td>Creates venv if needed, then launches</td></tr>
+      <tr><td><code>http://127.0.0.1:1234</code></td><td>LM Studio OpenAI-compatible API</td></tr>
+      <tr><td>Your project folder</td><td>Workspace — all file tools stay inside it</td></tr>
+      </tbody>
+    </table>
+    </div>
+
+  </div>
+
+  <section class="card step" id="step-1" data-step="1">
+    <h2>1 — Install and start LM Studio</h2>
+    <ol>
+      <li>Install <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio</a> if you do not already use it for ComfyUI prompts.</li>
+      <li>Download a <b>chat</b> model that supports <b>function / tool calling</b> (try Qwen 2.5 Coder 7B or similar).</li>
+      <li>Open LM Studio → <b>Local Server</b> tab → start the server (default <code>http://127.0.0.1:1234</code>).</li>
+      <li>Load your chosen model in LM Studio so the first agent request is faster.</li>
+    </ol>
+    
+    <div class="note">The agent never calls the cloud. If LM Studio is offline, the app exits with a clear error.</div>
+    <a class="btn" href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio ↗</a>
+  </section>
+
+  <section class="card step" id="step-2" data-step="2">
+    <h2>2 — Python and virtual environment</h2>
+    <ol>
+      <li>Install Python 3.11+ and enable <b>Add python.exe to PATH</b> during setup.</li>
+      <li>Open PowerShell and verify:</li>
+    </ol>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>python --version</pre></div>
+    <p>The repo includes a script that creates <code>.venv</code> on first run. You can also create it manually:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt</pre></div>
+    <div class="tip">If PowerShell blocks scripts: <code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code></div>
+  </section>
+
+  <section class="card step" id="step-3" data-step="3">
+    <h2>3 — Install the mAgent</h2>
+    <p>Project folder (already on this PC):</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>your-clone/magent</pre></div>
+    <ol>
+      <li>Activate the venv and install dependencies (if not done):</li>
+    </ol>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt</pre></div>
+    <p class="muted">Packages: <code>openai</code> (LM Studio client), <code>rich</code>, <code>prompt_toolkit</code>, <code>textual</code>.</p>
+  </section>
+
+  <section class="card step" id="step-4" data-step="4">
+    <h2>4 — Choose a model</h2>
+    <p>List models LM Studio exposes (same idea as <code>gemma_to_comfyui.py --list-llms</code>):</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>curl http://127.0.0.1:1234/v1/models</pre></div>
+    <p>At runtime use <code>/model</code> in the agent, or pass <code>-m partial-name</code> when starting:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>python main.py -m qwen -w "E:\work\MyProject"</pre></div>
+    <div class="warn"><b>Tool calling required.</b> If the model only chats and never uses tools, switch to a coder model in LM Studio.</div>
+  </section>
+
+  <section class="card step" id="step-5" data-step="5">
+    <h2>5 — First run</h2>
+    <ol>
+      <li>Start LM Studio server (port 1234).</li>
+      <li>Run the agent pointing at a real project folder:</li>
+    </ol>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
+.\run.bat -w "E:\work\Local-AI-Test"</pre></div>
+    <p>Or double-click <code>run.bat</code> after editing the workspace path inside a shortcut.</p>
+    <p>On first open, the agent may print <code>Analyzing project memory…</code> and write files under <code>&lt;workspace&gt;\.local-agent\project_memory\</code>.</p>
+    <h3>Smoke test</h3>
+    <p>Type: <i>List the top-level files in this project and summarize what it is.</i></p>
+    <div class="tip">You should see tool calls like <code>list_directory</code> or <code>project_tree</code> in the log — not invented file lists.</div>
+  </section>
+
+  <section class="card step" id="step-6" data-step="6">
+    <h2>6 — Workspace and project memory</h2>
+    <p><b>Workspace</b> = the only directory the agent may modify. Change it with:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>/workspace E:\work\MyWebsite</pre></div>
+    <p><b>Project memory</b> (per workspace):</p>
+    <ul>
+      <li><code>.local-agent/project_memory/overview.md</code> — purpose, stack</li>
+      <li><code>architecture.md</code>, <code>conventions.md</code>, <code>dependencies.md</code>, <code>decisions.md</code></li>
+    </ul>
+    <p>Refresh anytime:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>/project analyze</pre></div>
+    <p><b>Global preferences</b> (all projects): <code>your-clone/magent\.local-agent\global_memory.md</code> — view with <code>/memory</code>.</p>
+  </section>
+
+  <section class="card step" id="step-7" data-step="7">
+    <h2>7 — Keep a backup copy</h2>
+    <p>Copy the whole <code>magent</code> folder to a USB or cloud drive after setup. Optional: zip <code>.venv</code> is large — backing up <code>requirements.txt</code> + source is enough; recreate venv with <code>pip install -r requirements.txt</code>.</p>
+    <p>Per-edit file backups live in <code>your-clone/magent\backups\</code> (hashed by workspace). Use <code>/history</code>, <code>/diff path</code>, <code>/rollback path</code>.</p>
+  </section>
+
+  <h2 class="section-title" id="daily">Every day</h2>
+  <div class="card">
+    <ol>
+      <li>Start <b>LM Studio</b> → enable local server.</li>
+      <li>Open PowerShell → <code>cd "your-clone/magent"</code> → <code>.\run.bat -w "your project"</code></li>
+      <li>Describe tasks in natural language or use slash commands (see below).</li>
+      <li>Use <code>/permissions</code> to cycle modes before asking for shell commands.</li>
+      <li><code>Ctrl+Q</code> quit (Textual UI) · session auto-saves under <code>sessions\</code>.</li>
+    </ol>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>.\run.bat -w "E:\work\MySite"
+python main.py --resume abc123def456</pre></div>
+  </div>
+
+  <h2 class="section-title" id="ui-modes">UI modes</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <tr><th>Mode</th><th>How to launch</th><th>Best for</th></tr>
+      <tr><td><b>Textual (default)</b></td><td><code>python main.py</code> or <code>run.bat</code></td><td>Full-screen: sidebar status, scrollable log, modals</td></tr>
+      <tr><td><b>Classic Rich</b></td><td><code>python main.py --classic</code></td><td>Inline panels + <code>❯</code> prompt (like early builds)</td></tr>
+    </table></div>
+    <p><b>Textual keys:</b> <code>F1</code> help · <code>Ctrl+L</code> clear log · <code>Ctrl+Q</code> quit</p>
+    <p><b>Flags:</b> <code>--no-analyze</code> skip startup scan · <code>--analyze</code> force memory rebuild · <code>--read-only</code> inspect only</p>
+  </div>
+
+  <h2 class="section-title" id="commands">Slash commands</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <tr><th>Command</th><th>Action</th></tr>
+      <tr><td><code>/help</code></td><td>Command list</td></tr>
+      <tr><td><code>/model</code> · <code>/model 2</code></td><td>List or switch LM Studio model</td></tr>
+      <tr><td><code>/workspace [path]</code></td><td>Show or change project root</td></tr>
+      <tr><td><code>/permissions</code></td><td>Cycle read-only → edit → full</td></tr>
+      <tr><td><code>/project analyze</code></td><td>Re-scan project memory</td></tr>
+      <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
+      <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
+      <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
+      <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
+    </table></div>
+  </div>
+
+  <h2 class="section-title" id="permissions">Permissions</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <tr><th>Mode</th><th>Files</th><th>Shell</th></tr>
+      <tr><td>read_only</td><td>List, read, search, git read</td><td>No</td></tr>
+      <tr><td>edit (default)</td><td>+ write, edit, create, delete (confirm)</td><td>No</td></tr>
+      <tr><td>full</td><td>Same as edit</td><td>PowerShell in workspace via <code>run_terminal</code></td></tr>
+    </table></div>
+    <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt.</div>
+  </div>
+
+  <h2 class="section-title" id="agent-tasks">Example tasks</h2>
+  <div class="card">
+    <h3>Explore</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>Explain this repo structure and main entry points.</pre></div>
+    <h3>Edit</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>Read index.html and improve the hero section accessibility (headings, alt text).</pre></div>
+    <h3>Verify</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>After your edits, validate syntax on the Python files you changed.</pre></div>
+    <h3>Shell (full mode)</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>/permissions
+Run npm run build and report errors.</pre></div>
+  </div>
+
+  <h2 class="section-title" id="packages">Package install prompts</h2>
+  <div class="card">
+    <p>When the model runs <code>pip install</code>, <code>npm install</code>, <code>yarn add</code>, or <code>pnpm add</code>, you get a structured review:</p>
+    <ul>
+      <li>Package manager name</li>
+      <li>Each package (or <code>-r requirements.txt</code>)</li>
+      <li>Dev vs production · global vs project scope</li>
+    </ul>
+    <p>Approve with <b>Allow</b> (Textual) or <code>y</code> (classic). Deny stops the tool without breaking the session.</p>
+    <div class="note">ComfyUI’s Python is separate (<code>Visual generator\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
+  </div>
+
+  <h2 class="section-title" id="sessions">Sessions and rollback</h2>
+  <div class="card">
+    <p>Sessions stored in <code>your-clone/magent\sessions\*.json</code> — conversation + workspace path.</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>/sessions
+/resume a1b2c3d4e5f6
+/new</pre></div>
+    <p>Before overwriting files, the agent copies prior content to <code>backups\</code>. Restore with <code>/rollback relative\path\file</code>.</p>
+  </div>
+
+  <h2 class="section-title" id="git-memory">Git and memory</h2>
+  <div class="card">
+    <p>In a git repo the agent can call <code>git_status</code>, <code>git_diff</code>, <code>git_log</code>. <code>git_commit</code> requires your confirmation.</p>
+    <p>Ask the agent: <i>Update dependencies.md after reading package.json</i> — it should write under <code>.local-agent/project_memory/</code>.</p>
+  </div>
+
+  <h2 class="section-title" id="troubleshoot">If something goes wrong</h2>
+  <div class="card">
+    <div class="table-wrap"><table>
+      <tr><th>Problem</th><th>Fix</th></tr>
+      <tr><td>Cannot reach LM Studio</td><td>Start local server in LM Studio; confirm <code>http://127.0.0.1:1234/v1/models</code> in browser.</td></tr>
+      <tr><td>Model chats but never uses tools</td><td>Switch to a tool-capable model; try Qwen Coder; check LM Studio tool-calling support.</td></tr>
+      <tr><td><code>Shell execution requires FULL ACCESS</code></td><td>Type <code>/permissions</code> until mode is <b>full</b>.</td></tr>
+      <tr><td>Package install blocked</td><td>You denied the prompt, or command matched a blocked pattern — review and approve if intended.</td></tr>
+      <tr><td>Path outside workspace</td><td>Pass paths relative to workspace; do not point tools at <code>C:\</code> outside project.</td></tr>
+      <tr><td>Textual UI blank / errors</td><td>Run <code>pip install textual</code> · try <code>python main.py --classic</code>.</td></tr>
+      <tr><td>Wrong project edited</td><td>Check sidebar workspace · <code>/workspace</code> · restart with <code>-w</code>.</td></tr>
+      <tr><td>Resume session surprises you</td><td>Agent re-reads disk on resume; use <code>/diff</code> before continuing destructive work.</td></tr>
+    </table></div>
+    <p class="muted">Spec reference: <code>E:\work\Local-AI-Test\local-llm-code-tool.txt</code> · ComfyUI guide: <code>E:\work\Visual generator\SETUP_GUIDE.html</code></p>
+  </div>
+
+
+  </main>
+
+</div>
+
+<footer>
+
+  mAgent · LM Studio · November 2026 ·
+
+  <a href="README.md">README.md</a> ·
+
+  <a href="file:///E:/work/Visual%20generator/SETUP_GUIDE.html">ComfyUI setup guide</a>
+
+</footer>
+
+<script>
+
+  document.querySelectorAll(".copy").forEach(btn => {
+
+    btn.addEventListener("click", () => {
+
+      const pre = btn.nextElementSibling;
+
+      const text = pre.innerText;
+
+      navigator.clipboard.writeText(text).then(() => {
+
+        const prev = btn.textContent;
+
+        btn.textContent = "Copied!";
+
+        setTimeout(() => (btn.textContent = prev), 1500);
+
+      });
+
+    });
+
+  });
+
+  const tocLinks = document.querySelectorAll(".toc-nav a[href^='#']");
+
+  const sections = [];
+
+  tocLinks.forEach(link => {
+
+    const id = link.getAttribute("href").slice(1);
+
+    const el = document.getElementById(id);
+
+    if (el) sections.push({ id, el, link });
+
+  });
+
+  const observer = new IntersectionObserver(entries => {
+
+    entries.forEach(entry => {
+
+      if (!entry.isIntersecting) return;
+
+      const id = entry.target.id;
+
+      tocLinks.forEach(a => {
+
+        const on = a.getAttribute("href") === "#" + id;
+
+        a.classList.toggle("active", on);
+
+        if (on) a.setAttribute("aria-current", "location");
+
+        else a.removeAttribute("aria-current");
+
+      });
+
+    });
+
+  }, { rootMargin: "-45% 0px -45% 0px", threshold: 0 });
+
+  sections.forEach(({ el }) => observer.observe(el));
+
+  const panel = document.getElementById("toc-panel");
+
+  const toggle = document.getElementById("toc-toggle");
+
+  const backdrop = document.getElementById("toc-backdrop");
+
+  function setTocOpen(open) {
+
+    panel.classList.toggle("open", open);
+
+    backdrop.classList.toggle("open", open);
+
+    backdrop.hidden = !open;
+
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+
+  }
+
+  toggle.addEventListener("click", () => setTocOpen(!panel.classList.contains("open")));
+
+  backdrop.addEventListener("click", () => setTocOpen(false));
+
+  tocLinks.forEach(a => a.addEventListener("click", () => {
+
+    if (window.matchMedia("(max-width: 960px)").matches) setTocOpen(false);
+
+  }));
+
+</script>
+
+</body>
+
+</html>
+
