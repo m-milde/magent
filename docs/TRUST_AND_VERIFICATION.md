@@ -1,0 +1,143 @@
+# mAgent — trust & verification roadmap
+
+This document describes how mAgent checks edits today and planned improvements (Phases C–E).  
+**Primary stack assumed:** HTML, CSS, JS, Python, React + TypeScript.
+
+## Implemented: Phase A — completion gate
+
+When the model stops calling tools and tries to end a turn:
+
+1. Every path touched via `write_file` / `edit_file` in that turn is collected.
+2. `validate_syntax` runs on each path (same logic as the tool).
+3. If any file has **`valid: false`**, the turn **does not finish**. The agent gets an automatic user-style nudge to fix errors (up to `SYNTAX_GATE_MAX_RETRIES` in `config.py`, default 4).
+4. The **activity log (F2)** shows per-edit `syntax_check` lines and a **Syntax gate** summary (`FAIL` / `UNKNOWN` / `Gate: passed`).
+
+Settings in `config.py`:
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `SYNTAX_GATE_ENABLED` | `True` | Turn cannot complete while edited files fail syntax checks. |
+| `SYNTAX_GATE_MAX_RETRIES` | `4` | Auto re-prompts to fix before giving up. |
+| `SYNTAX_GATE_STRICT_UNKNOWN` | `False` | If `True`, files with `valid: null` (e.g. missing Node) also block completion. |
+
+After a failed gate with exhausted retries, the UI reports an **error**; files may still be broken—inspect them in your editor.
+
+---
+
+## Implemented: Phase B — validators + universal lint
+
+**Code:** `tools/verification.py` (registry), `tools/validator_capabilities.py` (Node/tsc/esbuild probe).
+
+### Universal pre-lint (all checked extensions)
+
+Runs before language-specific rules:
+
+- NUL bytes
+- Markdown-style `===` / `---` separator lines
+- Heuristic `{}` `()` `[]` balance (language-aware comment stripping)
+
+### Extension registry
+
+| Extensions | Method |
+|------------|--------|
+| `.py` | `py_compile` |
+| `.json` | `json.loads` |
+| `.js`, `.mjs`, `.cjs` | `node --check` |
+| `.jsx` | `esbuild` (bundle to temp file) |
+| `.ts`, `.tsx` | `tsc --noEmit` via nearest `tsconfig.json`, else single-file `tsc`, else `esbuild` |
+| `.css`, `.scss` | CSS heuristics (after universal) |
+| `.html`, `.htm` | HTML heuristics + parser |
+| `.toml` | `tomllib` (stdlib) |
+| `.yaml`, `.yml` | PyYAML if installed, else `valid: null` with note |
+| `.md`, `.txt` | Universal lint only |
+| other | Not auto-checked unless added to `SYNTAX_CHECK_EXTENSIONS` |
+
+### Toolchain probe
+
+- Cached probe for `node`, `tsc`, `esbuild`, and `npx` fallbacks.
+- **`/status`** prints **Syntax toolchain** lines.
+- When validation needs Node/tsc and they are missing, `validate_syntax` returns **`valid: null`** plus `toolchain` hints (not silent success).
+
+**React/TS note:** If the workspace has `tsconfig.json`, edits to `.ts`/`.tsx` run **project** `tsc --noEmit` (whole project must typecheck). For small standalone files without tsconfig, single-file `tsc` or `esbuild` is used.
+
+`verify_file` only checks existence/size—not syntax.
+
+### Work-claim & target-file gates
+
+Local models often **paste diffs in chat** or say “fixed” without calling `edit_file`. mAgent now blocks that:
+
+| Gate | When |
+|------|------|
+| **Work-claim** | User asked to fix/edit + agent claims fixed/pastes a patch, but **no successful** `write_file`/`edit_file` this turn |
+| **Target-file** | Paths from the user/agent message still **`valid: false`** on disk (even if never “touched”) |
+
+Settings: `WORK_CLAIM_GATE_ENABLED`, `TARGET_FILE_GATE_ENABLED`, `MAX_WORK_CLAIM_RETRIES` in `config.py`.
+
+`edit_file` failures now include a **context_excerpt** (line numbers) when `old_string` does not match.
+
+### Edit diffs in chat
+
+After each successful `write_file` / `edit_file`:
+
+- Chat log: header `path +N -M` and unified diff (green `+`, red `-`).
+- F2 activity: short `Diff path (+N -M)` line.
+- `/diff path` uses the same colored renderer (from session backups).
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `SHOW_EDIT_DIFF_ON_SAVE` | `True` | Auto-show diff after tool save |
+| `MAX_EDIT_DIFF_LINES` | `100` | Truncate; full diff via `/diff` |
+
+---
+
+## Phase C — project-owned truth (planned)
+
+**Goal:** “Green” means your repo’s commands pass, not only file parsers.
+
+1. Add **`.local-agent/verify.yaml`** in the workspace, for example:
+
+   ```yaml
+   after_edit:
+     - match: "**/*.{ts,tsx}"
+       command: npx tsc --noEmit
+     - match: "package.json"
+       command: npm run lint
+     - command: python -m compileall -q .
+   ```
+
+2. Run configured commands only in **FULL** permission (or an explicit allowlist).
+3. Feed stdout/stderr back to the model like `syntax_check`.
+4. Optional: extend the completion gate to require exit code `0` when `verify.yaml` exists.
+
+**Typical React/TS setup:** `npm run lint`, `tsc --noEmit`, or `vite build` as project hooks.
+
+---
+
+## Phase D — operational habits (no code required)
+
+| Habit | Why |
+|--------|-----|
+| `/clear` after milestones | Less drift; model re-reads system rules; faster after large `read_file`. |
+| EDIT vs FULL | Default EDIT; use FULL when npm/tsc/eslint must run. |
+| PLAN then ACT | Multi-file React work stays structured. |
+| Install Node + `typescript` in project | Required for `.js` and React `.ts`/`.tsx` checks. |
+| Scoped fix prompts | e.g. “fix lines 146–152” — avoids 10+ min LM waits on huge files (client timeout ~600s). |
+| Ctrl+C | Cancel a stuck step; LM Studio may still need Stop if generation continues. |
+
+---
+
+## Phase E — product hardening (planned)
+
+- **`/doctor`**: LM Studio, Node/tsc on PATH, workspace writable, optional `verify.yaml` valid.
+- **Regression fixtures** for mAgent’s own `validate_syntax` / gate behavior.
+- **Optional diff review** before large writes in EDIT mode.
+- **UI badges** on the sidebar: last gate pass/fail/unknown per session.
+
+---
+
+## Suggested order when you return to this
+
+1. Phase **C** — `verify.yaml` for `npm run lint` / custom scripts.
+2. Phase **E** — `/doctor` + automated tests for the gate.
+
+Phase A enforces completion; Phase B adds parsers and toolchain checks; Phase C adds **whole-project** truth beyond single files.

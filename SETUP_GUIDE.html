@@ -920,6 +920,7 @@
         <a href="#ui-modes">UI modes</a>
         <a href="#commands">Slash commands</a>
         <a href="#permissions">Permissions</a>
+        <a href="#verification">Syntax &amp; edits</a>
       </div>
 
       <div class="toc-group">
@@ -1100,6 +1101,24 @@ python main.py --resume abc123def456</pre></div>
       <tr><td>full</td><td>Same as edit</td><td>PowerShell in workspace via <code>run_terminal</code></td></tr>
     </table></div>
     <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt.</div>
+  </div>
+
+  <h2 class="section-title" id="verification">Syntax, trust &amp; edit feedback</h2>
+  <div class="card">
+    <p><b>Automatic diffs:</b> After each successful <code>edit_file</code> / <code>write_file</code>, the chat shows a colored unified diff (<code>path +N -M</code>, green/red lines). Same format for <code>/diff path</code>. Turn off with <code>SHOW_EDIT_DIFF_ON_SAVE = False</code> in <code>config.py</code>.</p>
+    <p><b>Syntax gate (Phase A):</b> Before a turn ends, edited files must pass <code>validate_syntax</code> (up to <code>SYNTAX_GATE_MAX_RETRIES</code>). Activity log (F2): <code>syntax_check OK/FAIL/UNKNOWN</code> and gate summary.</p>
+    <p><b>Validators (Phase B):</b> Universal lint (separators, braces) plus Python, JSON, JS (<code>node</code>), CSS/HTML heuristics, <code>.ts</code>/<code>.tsx</code> via <code>tsc --noEmit</code> (project <code>tsconfig.json</code> when present) or <code>esbuild</code>. <code>/status</code> lists Node/tsc/esbuild.</p>
+    <p><b>Anti “fake fix” gates:</b> If the model says it fixed a file or pastes a patch in chat but no tool write succeeded, or named files still fail validation on disk, the turn is blocked until tools fix them (<code>WORK_CLAIM_GATE_ENABLED</code>, <code>TARGET_FILE_GATE_ENABLED</code>).</p>
+    <p><b>Failed <code>edit_file</code>:</b> When <code>old_string</code> does not match, the tool returns a line-numbered <code>context_excerpt</code> — ask the model to copy from <code>read_file</code> exactly.</p>
+    <div class="table-wrap"><table>
+      <tr><th><code>config.py</code></th><th>Default</th><th>Purpose</th></tr>
+      <tr><td><code>SYNTAX_GATE_ENABLED</code></td><td>True</td><td>Block done while edited files fail syntax</td></tr>
+      <tr><td><code>WORK_CLAIM_GATE_ENABLED</code></td><td>True</td><td>Block chat-only “fixes”</td></tr>
+      <tr><td><code>TARGET_FILE_GATE_ENABLED</code></td><td>True</td><td>Block while target paths still invalid</td></tr>
+      <tr><td><code>SHOW_EDIT_DIFF_ON_SAVE</code></td><td>True</td><td>Colored diff after each save</td></tr>
+    </table></div>
+    <p><b>Large files / slow GPU:</b> After <code>read_file</code> on a big file, the next LM step can take many minutes. Use <code>/clear</code>, scope tasks (“fix lines 146–152 only”), lower LM Studio context, or <b>Ctrl+C</b> if waiting exceeds ~10 minutes (HTTP timeout).</p>
+    <p>Full detail and Phases C–E (planned): <code>docs/TRUST_AND_VERIFICATION.md</code>.</p>
   </div>
 
   <h2 class="section-title" id="agent-tasks">Example tasks</h2>

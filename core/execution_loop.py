@@ -21,21 +21,77 @@ from config import (
     LM_STUDIO_BASE_URL,
     MAX_AGENT_ITERATIONS,
     PermissionMode,
+    SYNTAX_GATE_ENABLED,
+    SYNTAX_GATE_MAX_RETRIES,
+    MAX_WORK_CLAIM_RETRIES,
+    SHOW_EDIT_DIFF_ON_SAVE,
+    SYNTAX_GATE_STRICT_UNKNOWN,
+    TARGET_FILE_GATE_ENABLED,
     THINK_TAG_PATTERN,
+    WORK_CLAIM_GATE_ENABLED,
 )
 from core import lmstudio
 from core.context_manager import trim_context
 from core.conversation import build_system_prompt, build_system_prompt_for_turn
+from core.turn_integrity import (
+    collect_target_paths,
+    failing_targets,
+    target_file_nudge,
+    user_fix_intent,
+    work_claim_nudge,
+    work_claim_without_disk_edit,
+)
 from core.vision import build_user_content, model_supports_vision
 from core.tool_registry import ToolContext, execute_tool, openai_tool_schemas
 from interface.terminal_ui import AgentUI
 from memory.session_memory import SessionRecord
 from security.backups import BackupStore
 from security.confirm import tool_needs_confirmation
+from tools.verification import (
+    EDIT_TOUCH_TOOLS,
+    evaluate_syntax_gate,
+    syntax_gate_nudge_message,
+)
 
 
 def strip_think_blocks(text: str) -> str:
     return re.sub(THINK_TAG_PATTERN, "", text, flags=re.S | re.I).strip()
+
+
+# Model promised work in prose but returned no tool_calls — common with some local LLMs.
+_PROMISED_ACTION = re.compile(
+    r"(?i)\b("
+    r"i(?:'| a)?m (?:now )?(?:execut|attempt|trying|appl|updat|fix|remov|chang|work)|"
+    r"i will (?:now )?(?:execut|attempt|try|appl|updat|fix|remov|chang|continu)|"
+    r"(?:please )?stand by|"
+    r"let me (?:try|fix|update|apply|remov)|"
+    r"executing (?:this|the|that)|"
+    r"attempting (?:to|one)|"
+    r"proceeding (?:to|with)|"
+    r"next,? i(?:'ll| will)|"
+    r"one (?:more|last) (?:time|try|attempt)"
+    r")\b"
+)
+
+_DONE_HINT = re.compile(
+    r"(?i)\b("
+    r"(?:task |work )?(?:is )?(?:done|complete|finished)|"
+    r"all set|"
+    r"no further (?:action|changes)|"
+    r"let me know if"
+    r")\b"
+)
+
+MAX_AUTO_CONTINUE = 4
+
+
+def assistant_promised_action_without_tools(text: str) -> bool:
+    t = text.strip()
+    if not t or len(t) < 12:
+        return False
+    if _DONE_HINT.search(t):
+        return False
+    return bool(_PROMISED_ACTION.search(t))
 
 
 @dataclass
@@ -127,6 +183,12 @@ class AgentSession:
         tools = openai_tool_schemas()
         ctx = ToolContext(workspace=self.workspace, permission=self.permission, backups=self.backups)
         final_text = ""
+        auto_continues = 0
+        syntax_gate_retries = 0
+        work_claim_retries = 0
+        touched_paths: set[str] = set()
+        successful_edits = 0
+        failed_edits: list[dict[str, str]] = []
 
         ui.begin_turn_activity()
         try:
@@ -199,7 +261,44 @@ class AgentSession:
                         else:
                             ui.activity_note(f"Running {name}…")
                             result = execute_tool(name, args, ctx)
+                        if name in EDIT_TOUCH_TOOLS:
+                            rel_path = None
+                            try:
+                                rel_path = json.loads(args).get("path")
+                            except json.JSONDecodeError:
+                                pass
+                            if isinstance(rel_path, str) and rel_path.strip():
+                                if result.get("success"):
+                                    touched_paths.add(rel_path.strip())
+                                    successful_edits += 1
+                                else:
+                                    failed_edits.append(
+                                        {
+                                            "path": rel_path.strip(),
+                                            "error": str(
+                                                result.get("error")
+                                                or result.get("context_excerpt", "edit failed")
+                                            )[:500],
+                                        }
+                                    )
                         ui.tool_result(name, result)
+                        if (
+                            SHOW_EDIT_DIFF_ON_SAVE
+                            and name in EDIT_TOUCH_TOOLS
+                            and result.get("success")
+                        ):
+                            rel = None
+                            try:
+                                rel = json.loads(args).get("path")
+                            except json.JSONDecodeError:
+                                pass
+                            if isinstance(rel, str) and rel.strip() and ctx.backups:
+                                diff_info = ctx.backups.diff_against_backup(
+                                    rel.strip(),
+                                    compare_empty_if_no_backup=not result.get("backup"),
+                                )
+                                if diff_info.get("success"):
+                                    ui.show_edit_diff(diff_info)
                         self.messages.append(
                             {
                                 "role": "tool",
@@ -213,6 +312,133 @@ class AgentSession:
                 if assistant_content:
                     ui.assistant_message(assistant_content)
                 final_text = assistant_content
+
+                if SYNTAX_GATE_ENABLED and touched_paths:
+                    gate_report = evaluate_syntax_gate(
+                        self.workspace,
+                        touched_paths,
+                        strict_unknown=SYNTAX_GATE_STRICT_UNKNOWN,
+                    )
+                    ui.syntax_gate_summary(gate_report)
+                    if not gate_report.passed:
+                        gate_blocked = True
+                        if syntax_gate_retries < SYNTAX_GATE_MAX_RETRIES:
+                            syntax_gate_retries += 1
+                            ui.status(
+                                "Syntax gate blocked completion — asking model to fix errors…"
+                            )
+                            ui.activity_note(
+                                f"Syntax gate retry {syntax_gate_retries}/{SYNTAX_GATE_MAX_RETRIES}"
+                            )
+                            self.messages.append(
+                                {
+                                    "role": "user",
+                                    "content": syntax_gate_nudge_message(gate_report),
+                                }
+                            )
+                            self.messages = trim_context(self.messages)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Syntax verification still failing on edited files after "
+                                f"{SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
+                            ),
+                        )
+
+                if WORK_CLAIM_GATE_ENABLED and work_claim_without_disk_edit(
+                    user_text,
+                    final_text,
+                    successful_edits=successful_edits,
+                ):
+                    if work_claim_retries < MAX_WORK_CLAIM_RETRIES:
+                        work_claim_retries += 1
+                        ui.status(
+                            "Work-claim gate: chat described a fix but disk was not updated — continuing…"
+                        )
+                        ui.activity_note(f"Work-claim retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}")
+                        self.messages.append(
+                            {
+                                "role": "user",
+                                "content": work_claim_nudge(
+                                    user_text=user_text,
+                                    failed_edits=failed_edits,
+                                ),
+                            }
+                        )
+                        self.messages = trim_context(self.messages)
+                        continue
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=(
+                            "Agent described file changes without a successful edit_file/write_file. "
+                            "Check the file on disk and retry."
+                        ),
+                    )
+
+                if TARGET_FILE_GATE_ENABLED and (
+                    user_fix_intent(user_text) or touched_paths or _DONE_HINT.search(final_text)
+                ):
+                    targets = collect_target_paths(
+                        user_text, final_text, self.workspace
+                    )
+                    targets |= touched_paths
+                    target_failures = failing_targets(self.workspace, targets)
+                    if target_failures:
+                        if work_claim_retries < MAX_WORK_CLAIM_RETRIES:
+                            work_claim_retries += 1
+                            ui.status(
+                                "Target-file gate: named files still invalid on disk — continuing…"
+                            )
+                            ui.activity_note(
+                                f"Target-file gate retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}"
+                            )
+                            self.messages.append(
+                                {
+                                    "role": "user",
+                                    "content": target_file_nudge(target_failures),
+                                }
+                            )
+                            self.messages = trim_context(self.messages)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error="Target file(s) still fail syntax on disk after retries.",
+                        )
+
+                if (
+                    assistant_promised_action_without_tools(assistant_content)
+                    and auto_continues < MAX_AUTO_CONTINUE
+                ):
+                    auto_continues += 1
+                    ui.status(
+                        "Model replied without tools but described more work — "
+                        "continuing automatically…"
+                    )
+                    ui.activity_note("Auto-continue (no tool_calls in last reply)")
+                    self.messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Continue the same task now: use the appropriate tools "
+                                "immediately to do what you just described. Do not only "
+                                "describe — call tools in this turn, or say clearly that "
+                                "the task is finished."
+                            ),
+                        }
+                    )
+                    self.messages = trim_context(self.messages)
+                    continue
+
                 self.persist(last_user_preview=user_text)
                 return AgentRunResult(True, assistant_text=final_text, iterations=iteration)
 

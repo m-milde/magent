@@ -155,6 +155,24 @@ class AgentUI:
     def activity_note(self, message: str) -> None:
         self.status(message)
 
+    def syntax_gate_summary(self, report) -> None:
+        from tools.verification import SyntaxGateReport
+
+        if not isinstance(report, SyntaxGateReport):
+            return
+        for line in report.activity_lines():
+            if line.startswith("FAIL"):
+                style = "status.bad"
+            elif line.startswith("UNKNOWN"):
+                style = "status.warn"
+            elif line.startswith("Gate:") and "all edited" in line:
+                style = "status.ok"
+            elif line.startswith("Gate:"):
+                style = "status.warn"
+            else:
+                style = "muted"
+            console.print(f"[{style}]{line}[/]")
+
     def iteration_start(self, n: int) -> None:
         self.status(f"Step {n}…")
 
@@ -268,6 +286,31 @@ class AgentUI:
 
         console.print(Panel(Syntax(text, "diff", theme="monokai", word_wrap=True), title="Diff", box=panel_box()))
 
+    def show_edit_diff(self, info: dict) -> None:
+        from config import MAX_EDIT_DIFF_LINES
+        from security.diff_format import format_diff_markup, truncate_unified_diff
+
+        path = info.get("path", "?")
+        raw = info.get("diff", "")
+        if raw in ("(no textual difference)", "(no backup — file was not modified via agent yet)"):
+            self.status(f"{path} — {raw}")
+            return
+        added = int(info.get("lines_added", 0))
+        removed = int(info.get("lines_removed", 0))
+        body, truncated = truncate_unified_diff(raw, MAX_EDIT_DIFF_LINES, path=path)
+        title = f"[tool.label]{path}[/]  [status.ok]+{added}[/]  [status.bad]-{removed}[/]"
+        if truncated:
+            title += "  [muted](truncated)[/]"
+        console.print(
+            Panel(
+                Text.from_markup(format_diff_markup(body)),
+                title=title,
+                border_style="#14B8A6",
+                box=panel_box(),
+                padding=(0, 1),
+            )
+        )
+
     def show_memory(self, title: str, body: str) -> None:
         preview = body if len(body) < 4000 else body[:4000] + "\n…"
         console.print(Panel(Markdown(preview) if _looks_markdown(preview) else Text(preview), title=title, box=panel_box()))
@@ -298,7 +341,7 @@ class AgentUI:
 | `/memory` | Global + project memory |
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
-| `/status` | Connection and session info |
+| `/status` | LM Studio, session, syntax toolchain (Node/tsc/esbuild) |
 | `/exit` | Quit |
 
 Natural language tasks use the agent (tools: files, git, verify, PowerShell in full mode)."""

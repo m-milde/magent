@@ -85,7 +85,10 @@ def openai_tool_schemas() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "edit_file",
-                "description": "Replace old_string with new_string in a file (prefer over full write for edits).",
+                "description": (
+                    "Replace old_string with new_string in a file (prefer over full write for edits). "
+                    "old_string must match the file from read_file exactly (including spaces and newlines)."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -183,7 +186,11 @@ def openai_tool_schemas() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "validate_syntax",
-                "description": "Syntax-check Python, JSON, or JavaScript files when supported.",
+                "description": (
+                    "Syntax-check a file (universal lint + language rules). "
+                    "Covers py/json/js, jsx/ts/tsx (Node/tsc/esbuild), css/html, toml, optional yaml. "
+                    "valid=true pass; valid=false fix; valid=null unsupported or missing toolchain (not OK)."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {"path": {"type": "string"}},
@@ -253,6 +260,26 @@ def openai_tool_schemas() -> list[dict]:
     ]
 
 
+def _attach_syntax_check(workspace: Path, result: dict[str, Any], path: str) -> dict[str, Any]:
+    if not result.get("success") or not path:
+        return result
+    ext = Path(path).suffix.lower()
+    if ext not in verify_tools.SYNTAX_CHECK_EXTENSIONS:
+        return result
+    check = verify_tools.tool_validate_syntax(workspace, path)
+    result = dict(result)
+    result["syntax_check"] = check
+    if check.get("valid") is False:
+        result["warning"] = (
+            "Edit saved but syntax_check reported errors — fix the file before telling the user the task is complete."
+        )
+    elif check.get("valid") is None:
+        result["warning"] = (
+            "No automatic syntax validator for this file type (valid is unknown — not proof of correctness)."
+        )
+    return result
+
+
 def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, Any]:
     try:
         args = json.loads(arguments_json) if arguments_json else {}
@@ -269,9 +296,10 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
         if name == "read_file":
             return fs_tools.tool_read_file(ws, args["path"], perm)
         if name == "write_file":
-            return fs_tools.tool_write_file(ws, args["path"], args["content"], perm, backups)
+            result = fs_tools.tool_write_file(ws, args["path"], args["content"], perm, backups)
+            return _attach_syntax_check(ws, result, args.get("path", ""))
         if name == "edit_file":
-            return fs_tools.tool_edit_file(
+            result = fs_tools.tool_edit_file(
                 ws,
                 args["path"],
                 args["old_string"],
@@ -280,6 +308,7 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
                 args.get("replace_all", False),
                 backups,
             )
+            return _attach_syntax_check(ws, result, args.get("path", ""))
         if name == "create_directory":
             return fs_tools.tool_create_directory(ws, args["path"], perm)
         if name == "rename_file":

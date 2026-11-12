@@ -77,24 +77,49 @@ class BackupStore:
         shutil.copy2(rec.backup_file, target)
         return {"success": True, "path": relative_path, "restored_from": str(rec.backup_file)}
 
-    def diff_against_backup(self, relative_path: str) -> dict:
-        rec = self.latest_for(relative_path)
-        target = self.workspace / relative_path
+    def diff_against_backup(
+        self,
+        relative_path: str,
+        *,
+        compare_empty_if_no_backup: bool = False,
+    ) -> dict:
+        from security.diff_format import diff_line_stats
+
+        rel = relative_path.replace("\\", "/")
+        rec = self.latest_for(rel)
+        target = self.workspace / rel
         if not target.is_file():
-            return {"success": False, "error": f"File not in workspace: {relative_path}"}
+            return {"success": False, "error": f"File not in workspace: {rel}"}
         current = target.read_text(encoding="utf-8", errors="replace")
         if not rec:
-            return {"success": True, "path": relative_path, "diff": "(no backup — file was not modified via agent yet)"}
-        original = rec.backup_file.read_text(encoding="utf-8", errors="replace")
+            if compare_empty_if_no_backup:
+                original = ""
+            else:
+                return {
+                    "success": True,
+                    "path": rel,
+                    "diff": "(no backup — file was not modified via agent yet)",
+                    "lines_added": 0,
+                    "lines_removed": 0,
+                }
+        else:
+            original = rec.backup_file.read_text(encoding="utf-8", errors="replace")
         lines = difflib.unified_diff(
             original.splitlines(keepends=True),
             current.splitlines(keepends=True),
-            fromfile=f"{relative_path} (backup)",
-            tofile=f"{relative_path} (current)",
+            fromfile=f"{rel} (before)",
+            tofile=f"{rel} (after)",
             n=3,
         )
         text = "".join(lines) or "(no textual difference)"
-        return {"success": True, "path": relative_path, "diff": text[:8000]}
+        added, removed = diff_line_stats(text) if text.startswith("---") else (0, 0)
+        return {
+            "success": True,
+            "path": rel,
+            "diff": text[:12000],
+            "lines_added": added,
+            "lines_removed": removed,
+        }
 
     def recent_changes(self, limit: int = 20) -> list[dict]:
         out: list[dict] = []

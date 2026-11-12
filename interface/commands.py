@@ -112,7 +112,10 @@ def handle_slash_command(
         if not result.get("success"):
             ui.error(result.get("error", "diff failed"))
             return CommandResult(True)
-        ui.show_diff(result.get("diff", ""))
+        if result.get("lines_added") is not None:
+            ui.show_edit_diff(result)
+        else:
+            ui.show_diff(result.get("diff", ""))
         return CommandResult(True)
 
     if cmd == "/rollback":
@@ -158,6 +161,8 @@ def handle_slash_command(
         return CommandResult(True)
 
     if cmd == "/status":
+        from tools.verification import toolchain_status_lines
+
         online = lmstudio.is_reachable()
         ui.status(f"LM Studio: {'online' if online else 'offline'}")
         ui.status(f"Model: {session.model_id}")
@@ -167,6 +172,9 @@ def handle_slash_command(
         ui.status(f"Session: {sid}")
         ui.status(f"Messages in context: {len(session.messages)}")
         ui.status(f"Global memory file: {GLOBAL_FILE}")
+        ui.status("Syntax toolchain:")
+        for line in toolchain_status_lines():
+            ui.status(f"  {line}")
         return CommandResult(True)
 
     if cmd == "/plan":

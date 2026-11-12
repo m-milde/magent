@@ -18,12 +18,33 @@ MAX_READ_BYTES = 512_000
 MAX_LIST_ENTRIES = 200
 
 
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _edit_context_hint(full_text: str, old_string: str, *, max_lines: int = 8) -> str:
+    """Snippet for the model when old_string is missing."""
+    lines = full_text.splitlines()
+    preview = old_string.strip().splitlines()
+    needle = preview[0].strip()[:60] if preview else ""
+    best = 0
+    if needle:
+        for i, line in enumerate(lines):
+            if needle in line:
+                best = i + 1
+                break
+    start = max(0, best - 1 - max_lines // 2)
+    chunk = lines[start : start + max_lines]
+    numbered = [f"{start + i + 1}: {ln}" for i, ln in enumerate(chunk)]
+    return "\n".join(numbered) if numbered else "(empty file)"
+
+
 def _ok(data: dict) -> dict:
     return {"success": True, **data}
 
 
-def _err(message: str) -> dict:
-    return {"success": False, "error": message}
+def _err(message: str, **extra) -> dict:
+    return {"success": False, "error": message, **extra}
 
 
 def tool_list_directory(
@@ -126,14 +147,27 @@ def tool_edit_file(
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return _err(str(e))
-    if old_string not in text:
-        return _err("old_string not found in file (read file and try a smaller unique snippet).")
+    text_n = _normalize_newlines(text)
+    old_n = _normalize_newlines(old_string)
+    new_n = _normalize_newlines(new_string)
+    if old_n not in text_n:
+        hint = _edit_context_hint(text_n, old_n)
+        return _err(
+            "old_string not found in file — copy exact text from read_file (whitespace/line endings matter).",
+            context_excerpt=hint,
+            path=path,
+        )
     if replace_all:
-        updated = text.replace(old_string, new_string)
-        count = text.count(old_string)
+        updated = text_n.replace(old_n, new_n)
+        count = text_n.count(old_n)
     else:
-        updated = text.replace(old_string, new_string, 1)
+        updated = text_n.replace(old_n, new_n, 1)
         count = 1
+    if updated == text_n:
+        return _err(
+            "edit_file made no change (new_string equals old_string).",
+            path=path,
+        )
     try:
         target.write_text(updated, encoding="utf-8", newline="\n")
     except OSError as e:

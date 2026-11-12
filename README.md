@@ -46,18 +46,39 @@ pip install -r requirements.txt
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`
 - **Permissions** (`/permissions`): read-only → edit → full (PowerShell)
+- **Syntax gate (Phase A)** + **validators (Phase B)** — universal lint, py/js/css/html, React TS via `tsc`/esbuild; `/status` shows toolchain. See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for Phases C–E.
+- **Edit diffs** — after each `write_file` / `edit_file`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
+- **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
 
 Sessions, backups, git tools — type `/help` in the app.
+
+## Configuration (`config.py`)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `SYNTAX_GATE_ENABLED` | `True` | Require `validate_syntax` pass on edited files before turn ends |
+| `SYNTAX_GATE_MAX_RETRIES` | `4` | Auto-nudges when syntax gate fails |
+| `SYNTAX_GATE_STRICT_UNKNOWN` | `False` | Treat `valid: null` (missing Node/tsc) as blocking |
+| `SHOW_EDIT_DIFF_ON_SAVE` | `True` | Show colored diff after saves |
+| `MAX_EDIT_DIFF_LINES` | `100` | Truncate large diffs in chat |
+| `WORK_CLAIM_GATE_ENABLED` | `True` | Block chat-only “fixed” without `edit_file`/`write_file` |
+| `TARGET_FILE_GATE_ENABLED` | `True` | Block while paths in the task still fail syntax on disk |
+| `MAX_WORK_CLAIM_RETRIES` | `4` | Retries for work-claim / target-file gates |
+
+See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for behavior and future phases (C–E).
 
 ## Layout
 
 ```
 main.py                 # Entry
 interface/textual_app.py
-core/execution_loop.py    # Agent + LM Studio
-tools/                    # Filesystem, git, shell
-security/                 # Workspace guard, confirms
+core/execution_loop.py    # Agent + LM Studio + trust gates
+core/turn_integrity.py    # Work-claim / target-file gates
+tools/                    # Filesystem, git, shell, verification
+tools/validator_capabilities.py  # Node/tsc/esbuild probe
+security/                 # Workspace guard, confirms, diff_format
 memory/                   # Sessions + project memory
+docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
 ```
 
 ## License

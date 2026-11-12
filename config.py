@@ -24,6 +24,21 @@ LLM_TEMPERATURE = 0.3
 MAX_AGENT_ITERATIONS = 30
 AUTO_ANALYZE_ON_START = True
 
+# Phase A: block turn completion until edited files pass validate_syntax (when a checker exists).
+SYNTAX_GATE_ENABLED = True
+SYNTAX_GATE_MAX_RETRIES = 4
+# If True, valid=null (missing Node/tsc/PyYAML, etc.) also blocks completion.
+SYNTAX_GATE_STRICT_UNKNOWN = False
+
+# Show unified diff in the chat log after write_file / edit_file (Cursor-style +/- summary).
+SHOW_EDIT_DIFF_ON_SAVE = True
+MAX_EDIT_DIFF_LINES = 100
+
+# Block "done in chat" without real tool writes; re-check paths user/agent named for fix tasks.
+WORK_CLAIM_GATE_ENABLED = True
+TARGET_FILE_GATE_ENABLED = True
+MAX_WORK_CLAIM_RETRIES = 4
+
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
 _TH = "think"
 THINK_TAG_PATTERN = rf"(?s)<{_TH}>.*?(?:</{_TH}>|$)"

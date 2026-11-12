@@ -96,6 +96,25 @@ class TextualAgentUI:
             preview = preview[:900] + "…"
         color = "green" if ok else "red"
         self._write(f"[{color}]{mark} {escape(name)}[/]\n[dim]{escape(preview)}[/]")
+        check = result.get("syntax_check")
+        if isinstance(check, dict) and check.get("path"):
+            valid = check.get("valid")
+            path = check.get("path", "")
+            if valid is True:
+                self._activity_line(f"syntax_check OK — {path}")
+            elif valid is False:
+                err = check.get("error") or "invalid"
+                self._activity_line(f"syntax_check FAIL — {path}: {str(err)[:100]}")
+            elif valid is None:
+                self._activity_line(f"syntax_check UNKNOWN — {path} (no built-in validator)")
+
+    def syntax_gate_summary(self, report) -> None:
+        from tools.verification import SyntaxGateReport
+
+        if not isinstance(report, SyntaxGateReport):
+            return
+        for line in report.activity_lines():
+            self._activity_line(line)
 
     def stream_token(self, token: str) -> None:
         self._write(escape(token))
@@ -139,6 +158,26 @@ class TextualAgentUI:
     def show_diff(self, text: str) -> None:
         self._write(f"[bold]Diff[/]\n[dim]{escape(text[:6000])}[/]")
 
+    def show_edit_diff(self, info: dict) -> None:
+        from config import MAX_EDIT_DIFF_LINES
+        from security.diff_format import format_diff_markup, truncate_unified_diff
+
+        path = info.get("path", "?")
+        raw = info.get("diff", "")
+        if raw in ("(no textual difference)", "(no backup — file was not modified via agent yet)"):
+            self.status(f"{path} — {raw}")
+            return
+        added = int(info.get("lines_added", 0))
+        removed = int(info.get("lines_removed", 0))
+        body, truncated = truncate_unified_diff(raw, MAX_EDIT_DIFF_LINES, path=path)
+        note = " [dim](truncated — use /diff)[/]" if truncated else ""
+        header = (
+            f"\n[bold turquoise2]{escape(path)}[/] "
+            f"[green]+{added}[/] [red]-{removed}[/]{note}\n"
+        )
+        self._write(header + format_diff_markup(body) + "\n")
+        self._activity_line(f"Diff {path} (+{added} -{removed})")
+
     def show_memory(self, title: str, body: str) -> None:
         preview = body if len(body) < 3500 else body[:3500] + "…"
         self._write(f"[bold]{escape(title)}[/]\n{escape(preview)}\n")
@@ -154,5 +193,5 @@ class TextualAgentUI:
             "[cyan]/project[/]  [cyan]/project analyze[/]\n"
             "[cyan]/exit[/]\n\n"
             "[dim]PLAN = outline only; ACT = tools. Images: /attach path or /attach clipboard (VLM required). "
-            "Enter send · Shift+Enter newline · Ctrl+C stop · F1 help[/]\n"
+            "F2 activity log · /status (syntax toolchain) · /diff path · Ctrl+C stop stuck LM step · F1 help[/]\n"
         )
