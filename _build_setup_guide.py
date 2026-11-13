@@ -116,7 +116,7 @@ main_new = r'''
 
     <h2 class="card-title">What you need</h2>
 
-    <p>Install root on this PC: <code>your-clone/magent</code> (always quote the path in PowerShell because of the space).</p>
+    <p>Install root on this PC: <code>your-clone/magent</code> (no spaces in the path — e.g. <code>E:\work\magent</code>).</p>
 
     <div class="tools">
       <div class="tool"><b>Windows 10 / 11</b><small>64-bit · Windows Terminal recommended</small></div>

@@ -25,7 +25,6 @@ LLM_TEMPERATURE = 0.3
 LLM_STREAM_RESPONSE = True
 # How often to append a "still working" line while waiting (status bar updates every 4s).
 ACTIVITY_HEARTBEAT_LOG_SEC = 20
-ACTIVITY_LIVE_LOG_INTERVAL_SEC = 6
 MAX_AGENT_ITERATIONS = 30
 AUTO_ANALYZE_ON_START = True
 
@@ -43,6 +42,17 @@ MAX_EDIT_DIFF_LINES = 100
 WORK_CLAIM_GATE_ENABLED = True
 TARGET_FILE_GATE_ENABLED = True
 MAX_WORK_CLAIM_RETRIES = 4
+
+# Phase C: run .local-agent/verify.yaml hooks after syntax gate (needs FULL for shell).
+VERIFY_GATE_ENABLED = True
+VERIFY_GATE_MAX_RETRIES = 2
+# If True, skip hooks when permission is not FULL (gate still passes). If False, block until FULL.
+VERIFY_GATE_SKIP_WITHOUT_FULL = False
+
+# Built-in headless browser smoke (Playwright in mAgent venv — nothing in user workspace).
+BUILTIN_WEB_SMOKE_ENABLED = True
+# If True and Chromium/Playwright missing, skip smoke instead of failing the turn.
+BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE = True
 
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
 _TH = "think"

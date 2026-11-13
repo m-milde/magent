@@ -75,6 +75,13 @@ class PromptTextArea(TextArea):
 
     async def _on_key(self, event: events.Key) -> None:
         key = event.key
+        if key == "ctrl+shift+v":
+            event.stop()
+            event.prevent_default()
+            app = self.app
+            if hasattr(app, "action_attach_clipboard"):
+                app.action_attach_clipboard()
+            return
         if key == "enter":
             event.stop()
             event.prevent_default()
@@ -132,7 +139,7 @@ class ConfirmScreen(ModalScreen[bool]):
         self.dismiss(event.button.id == "allow")
 
 
-class LocalAgentApp(App[None]):
+class MAgentApp(App[None]):
     """Full-screen Textual UI — sidebar + chat (no Unicode box borders)."""
 
     CSS = """
@@ -222,7 +229,7 @@ class LocalAgentApp(App[None]):
         Binding("escape", "cancel_run", "Stop current task", show=False),
         Binding("ctrl+l", "clear_log", "Clear log"),
         Binding("f1", "show_help", "Help"),
-        Binding("ctrl+shift+v", "attach_clipboard", "Paste screenshot", show=True),
+        Binding("ctrl+shift+v", "attach_clipboard", "Paste screenshot", show=True, priority=True),
         Binding("ctrl+shift+a", "copy_all_output", "Copy all output", show=True),
     ]
 
@@ -328,8 +335,24 @@ class LocalAgentApp(App[None]):
 
     def action_attach_clipboard(self) -> None:
         """Grab Windows clipboard image (after Win+Shift+S) — terminals cannot paste images with Ctrl+V."""
+        before = len(self.session.pending_images)
         handle_slash_command("/attach clipboard", session=self.session, ui=self._ui)
         self._refresh_sidebar()
+        after = len(self.session.pending_images)
+        if after > before:
+            name = self.session.pending_images[-1].name
+            self.notify(
+                f"Attached {name} — will send with your next message.",
+                title="Screenshot",
+                timeout=4,
+            )
+        else:
+            self.notify(
+                "No image on clipboard. Win+Shift+S → copy the snip, then try again.",
+                title="Screenshot",
+                severity="warning",
+                timeout=6,
+            )
 
     def _present_confirm(self, title: str, body: str) -> None:
         def _done(value: bool | None) -> None:
@@ -444,7 +467,7 @@ def run_textual_app(
     lm_online: bool,
 ) -> None:
     os.environ.setdefault("PYTHONUTF8", "1")
-    app = LocalAgentApp(
+    app = MAgentApp(
         session,
         model_id=model_id,
         workspace=workspace,

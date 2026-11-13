@@ -1,0 +1,35 @@
+# Project verification hooks (Phase C). Copy to:
+#   YOUR_WORKSPACE/.local-agent/verify.yaml
+#
+# Runs after the syntax + web coherence gate when matching files were edited.
+# Requires permission FULL (/permissions) unless VERIFY_GATE_SKIP_WITHOUT_FULL=True in config.py.
+
+version: 1
+
+after_edit:
+  # Static HTML site (Local-AI-Test style)
+  - name: core-assets-exist
+    match: "**/*.{html,htm,css,js}"
+    command: >-
+      powershell -NoProfile -Command
+      "foreach ($f in @('index.html','css/styles.css','js/scripts.js')) {
+      if (-not (Test-Path $f)) { Write-Error \"Missing $f\"; exit 1 } }"
+
+  # React / TypeScript (when you have package.json)
+  # - name: tsc
+  #   match: "**/*.{ts,tsx}"
+  #   command: npx tsc --noEmit
+  # - name: lint
+  #   match: "package.json"
+  #   command: npm run lint
+
+  # Python service
+  # - name: compileall
+  #   match: "**/*.py"
+  #   command: python -m compileall -q .
+
+  # Browser smoke (per-project Playwright — see docs/PLAYWRIGHT_VERIFY.md)
+  # - name: playwright-smoke
+  #   match: "**/*.{html,htm,css,js}"
+  #   command: npm run test:smoke
+  #   timeout_sec: 120

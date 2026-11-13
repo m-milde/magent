@@ -158,6 +158,20 @@ class AgentUI:
     def activity_note(self, message: str) -> None:
         self.status(message)
 
+    def verify_gate_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            if line.startswith("FAIL"):
+                style = "status.bad"
+            elif line.startswith("SKIP"):
+                style = "status.warn"
+            elif line.startswith("OK") or "passed" in line.lower():
+                style = "status.ok"
+            else:
+                style = "muted"
+            console.print(f"[{style}]{line}[/]")
+
     def syntax_gate_summary(self, report) -> None:
         from tools.verification import SyntaxGateReport
 
@@ -344,6 +358,8 @@ class AgentUI:
 | `/memory` | Global + project memory |
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
+| `/doctor` | Health: LM Studio, workspace, verify.yaml, toolchain |
+| `/verify` | List project hooks; `/verify run` runs them (FULL) |
 | `/status` | LM Studio, session, syntax toolchain (Node/tsc/esbuild) |
 | `/exit` | Quit |
 

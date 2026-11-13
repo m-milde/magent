@@ -3,19 +3,43 @@
 # Free use; no sale, rebrand, or profit from this software.
 # See LICENSE.
 
-"""Image attachments for vision / VLM models (LM Studio OpenAI-compatible API)."""
-
 from __future__ import annotations
 
 import base64
 import mimetypes
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 from typing import Any
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 _ALLOWED_SUFFIX = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+
+# Clipboard bitmap read needs STA on Windows (default PowerShell is MTA → GetImage() = null).
+_CLIPBOARD_PS = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+if (-not [System.Windows.Forms.Clipboard]::ContainsImage()) { exit 2 }
+$img = [System.Windows.Forms.Clipboard]::GetImage()
+if ($null -eq $img) { exit 3 }
+$img.Save('DESTPATH', [System.Drawing.Imaging.ImageFormat]::Png)
+exit 0
+"""
+
+# Win11 / Snipping Tool sometimes exposes image only via WPF clipboard.
+_CLIPBOARD_PS_WPF = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationCore
+if (-not [Windows.Clipboard]::ContainsImage()) { exit 2 }
+$src = [Windows.Clipboard]::GetImage()
+$enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+$enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($src))
+$stream = New-Object System.IO.MemoryStream
+$enc.Save($stream)
+[System.IO.File]::WriteAllBytes('DESTPATH', $stream.ToArray())
+exit 0
+"""
 
 
 def model_supports_vision(model_id: str, *, kind: str | None = None, capabilities: list[str] | None = None) -> bool:
@@ -49,33 +73,67 @@ def import_image_file(workspace: Path, source: Path) -> tuple[Path | None, str |
     return dest, None
 
 
-def save_clipboard_image_windows(workspace: Path) -> tuple[Path | None, str | None]:
-    """Save current Windows clipboard image to workspace attachments (no extra deps)."""
-    dest = attachments_dir(workspace) / f"clipboard_{uuid.uuid4().hex[:10]}.png"
-    path_literal = str(dest).replace("\\", "\\\\")
-    ps = f"""
-Add-Type -AssemblyName System.Windows.Forms
-$img = [System.Windows.Forms.Clipboard]::GetImage()
-if ($null -eq $img) {{ exit 2 }}
-$img.Save('{path_literal}', [System.Drawing.Imaging.ImageFormat]::Png)
-exit 0
-"""
+def _run_ps_clipboard(script: str, dest: Path) -> tuple[bool, str | None]:
+    path_literal = str(dest).replace("'", "''")
+    cmd = script.replace("DESTPATH", path_literal)
     try:
         proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            ["powershell", "-NoProfile", "-STA", "-NonInteractive", "-Command", cmd],
             capture_output=True,
             text=True,
             timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return None, str(exc)
+        return False, str(exc)
     if proc.returncode == 2:
-        return None, "Clipboard has no image. Copy a screenshot first (Win+Shift+S), then use /attach clipboard."
+        return False, "no_image"
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip() or f"exit {proc.returncode}"
+        return False, err
+    if not dest.is_file() or dest.stat().st_size == 0:
+        return False, "save_failed"
+    return True, None
+
+
+def _clipboard_via_pillow(dest: Path) -> tuple[bool, str | None]:
+    try:
+        from PIL import ImageGrab  # type: ignore[import-untyped]
+    except ImportError:
+        return False, "no_pillow"
+    try:
+        img = ImageGrab.grabclipboard()
+        if img is None:
+            return False, "no_image"
+        img.save(dest, format="PNG")
+        return True, None
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def save_clipboard_image_windows(workspace: Path) -> tuple[Path | None, str | None]:
+    """Save current Windows clipboard image to workspace attachments (no extra deps)."""
+    if sys.platform != "win32":
+        return None, "Clipboard images are supported on Windows only."
+    dest = attachments_dir(workspace) / f"clipboard_{uuid.uuid4().hex[:10]}.png"
+
+    ok, err = _run_ps_clipboard(_CLIPBOARD_PS, dest)
+    if not ok and err == "no_image":
+        ok, err = _run_ps_clipboard(_CLIPBOARD_PS_WPF, dest)
+    if not ok and err in ("no_image", "save_failed"):
+        ok, err = _clipboard_via_pillow(dest)
+
+    if not ok:
+        if err == "no_image":
+            return (
+                None,
+                "Clipboard has no image. Use Win+Shift+S, click Copy/✓, then try /attach or Ctrl+Shift+V "
+                "(text from Ctrl+C is not an image).",
+            )
+        if err == "save_failed":
+            return None, "Clipboard save failed."
         return None, f"Could not read clipboard image: {err}"
-    if not dest.is_file():
-        return None, "Clipboard save failed."
+
     if dest.stat().st_size > MAX_IMAGE_BYTES:
         dest.unlink(missing_ok=True)
         return None, "Clipboard image too large."

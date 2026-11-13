@@ -7,29 +7,29 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from config import ACTIVITY_HEARTBEAT_LOG_SEC, ACTIVITY_LIVE_LOG_INTERVAL_SEC
+from config import ACTIVITY_HEARTBEAT_LOG_SEC
 
 from security.package_install import PackageInstallRequest, format_package_install_prompt
 
 if TYPE_CHECKING:
-    from interface.textual_app import LocalAgentApp
+    from interface.textual_app import MAgentApp
 
 
 class TextualAgentUI:
     """AgentUI adapter that renders into a Textual RichLog (safe from worker threads)."""
 
-    def __init__(self, app: LocalAgentApp) -> None:
+    def __init__(self, app: MAgentApp) -> None:
         self.app = app
         self._llm_elapsed = 0
         self._last_heartbeat_log = 0
-        self._last_live_log = 0.0
         self._last_live_hint = ""
+        self._last_logged_hint = ""
+        self._last_nudge_bucket = 0
 
     def _write(self, markup: str) -> None:
         main_tid = getattr(self.app, "_thread_id", None)
@@ -60,22 +60,59 @@ class TextualAgentUI:
     def llm_wait_start(self, step: int, model_id: str) -> None:
         self._llm_elapsed = 0
         self._last_heartbeat_log = 0
-        self._last_live_log = 0.0
         self._last_live_hint = ""
+        self._last_logged_hint = ""
+        self._last_nudge_bucket = 0
         short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
         msg = f"[cyan]Step {step}[/] · [dim]Waiting for model[/] · {escape(short)}"
         self.app.call_from_thread(self.app.set_activity_busy, True, msg)
-        self._activity_line(f"Step {step}: requesting completion from {model_id}")
+        self._activity_line(f"Step {step}: calling LM Studio ({short})")
 
     def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
         short = hint if len(hint) <= 100 else hint[:99] + "…"
         self._last_live_hint = short
         bar = f"[cyan]Step {step}[/] · [bold]{escape(short)}[/]"
         self.app.call_from_thread(self.app.set_activity_busy, True, bar)
-        now = time.monotonic()
-        if (now - self._last_live_log) >= ACTIVITY_LIVE_LOG_INTERVAL_SEC:
-            self._last_live_log = now
-            self._write(f"[dim italic]··· {escape(short)}[/]\n")
+        if short == self._last_logged_hint:
+            return
+        self._last_logged_hint = short
+        line = self._format_stream_hint(short)
+        if line:
+            self._activity_line(line)
+
+    def _format_stream_hint(self, hint: str) -> str | None:
+        if hint.startswith("Preparing tool(s):"):
+            tools = hint.split(":", 1)[-1].strip()
+            return f"Model selected tool(s): {tools}"
+        if hint == "Reasoning…":
+            return "Model reasoning (hidden until complete)…"
+        if hint in ("waiting for first tokens…", "Composing response…"):
+            return None
+        return f"Model output: {hint}"
+
+    def _wait_nudge_line(
+        self, elapsed_sec: int, step: int, model_id: str, hint: str
+    ) -> str | None:
+        """Occasional chat line during long waits — not the same text every 20s."""
+        bucket = elapsed_sec // 45
+        if bucket <= 0 or bucket == self._last_nudge_bucket:
+            return None
+        self._last_nudge_bucket = bucket
+        tail = model_id.split("/")[-1] if model_id else "model"
+        if elapsed_sec < 90:
+            return (
+                f"LM Studio ({tail}) — {elapsed_sec}s on step {step}; "
+                "first token often slow with big context"
+            )
+        if elapsed_sec < 180:
+            return (
+                f"Still on step {step} ({elapsed_sec}s) — "
+                f"{hint[:70]}{'…' if len(hint) > 70 else ''}"
+            )
+        return (
+            f"Long run {elapsed_sec}s on step {step} — Ctrl+C to stop, "
+            "/clear trims context if needed"
+        )
 
     def llm_wait_tick(self, elapsed_sec: int, step: int, model_id: str) -> None:
         self._llm_elapsed = elapsed_sec
@@ -86,7 +123,9 @@ class TextualAgentUI:
         if elapsed_sec - self._last_heartbeat_log < ACTIVITY_HEARTBEAT_LOG_SEC:
             return
         self._last_heartbeat_log = elapsed_sec
-        self._activity_line(f"Still on step {step} ({elapsed_sec}s) — {short}")
+        nudge = self._wait_nudge_line(elapsed_sec, step, model_id, short)
+        if nudge:
+            self._activity_line(nudge)
 
     def llm_wait_end(self) -> None:
         if self._last_live_hint:
@@ -102,7 +141,8 @@ class TextualAgentUI:
         self.app.call_from_thread(self.app.append_activity_log, f"[dim][{ts}][/] {escape(message)}")
 
     def iteration_start(self, n: int) -> None:
-        self.status(f"Step {n}…")
+        # Step banner is logged once in llm_wait_start (avoid duplicate "Step N…" lines).
+        pass
 
     def tool_call(self, name: str, args: str) -> None:
         try:
@@ -130,6 +170,12 @@ class TextualAgentUI:
                 self._activity_line(f"syntax_check FAIL — {path}: {str(err)[:100]}")
             elif valid is None:
                 self._activity_line(f"syntax_check UNKNOWN — {path} (no built-in validator)")
+
+    def verify_gate_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            self._activity_line(line)
 
     def syntax_gate_summary(self, report) -> None:
         from tools.verification import SyntaxGateReport
@@ -212,7 +258,8 @@ class TextualAgentUI:
     def help_text(self) -> None:
         self._write(
             "\n[bold underline]Commands[/] (type at the prompt)\n\n"
-            "[cyan]/help[/]  [cyan]/status[/]  [cyan]/plan[/]  [cyan]/act[/]  "
+            "[cyan]/help[/]  [cyan]/doctor[/]  [cyan]/verify[/]  [cyan]/status[/]  "
+            "[cyan]/plan[/]  [cyan]/act[/]  "
             "[cyan]/attach[/]  [cyan]/model[/]  [cyan]/workspace[/]  [cyan]/permissions[/]\n"
             "[cyan]/clear[/]  [cyan]/new[/]  [cyan]/sessions[/]  [cyan]/resume[/]  "
             "[cyan]/history[/]\n"

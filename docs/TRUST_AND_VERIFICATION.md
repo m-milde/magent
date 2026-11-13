@@ -90,26 +90,26 @@ After each successful `write_file` / `edit_file`:
 
 ---
 
-## Phase C — project-owned truth (planned)
+## Implemented: Phase C — `verify.yaml` project hooks
 
 **Goal:** “Green” means your repo’s commands pass, not only file parsers.
 
-1. Add **`.local-agent/verify.yaml`** in the workspace, for example:
+1. Add **`.local-agent/verify.yaml`** in the workspace (copy from `docs/examples/verify.yaml.example`).
+2. After the **syntax + web coherence** gate passes, matching hooks run via PowerShell in the workspace.
+3. Requires **FULL** permission (`/permissions`) unless `VERIFY_GATE_SKIP_WITHOUT_FULL = True` in `config.py`.
+4. Failed hooks block turn completion (nudge + up to `VERIFY_GATE_MAX_RETRIES`).
 
-   ```yaml
-   after_edit:
-     - match: "**/*.{ts,tsx}"
-       command: npx tsc --noEmit
-     - match: "package.json"
-       command: npm run lint
-     - command: python -m compileall -q .
-   ```
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `VERIFY_GATE_ENABLED` | `True` | Run verify hooks when `verify.yaml` exists |
+| `VERIFY_GATE_MAX_RETRIES` | `2` | Auto re-prompts after hook failure |
+| `VERIFY_GATE_SKIP_WITHOUT_FULL` | `False` | If `False`, missing FULL blocks when verify.yaml exists |
 
-2. Run configured commands only in **FULL** permission (or an explicit allowlist).
-3. Feed stdout/stderr back to the model like `syntax_check`.
-4. Optional: extend the completion gate to require exit code `0` when `verify.yaml` exists.
+**Commands:** `/doctor` (LM Studio + verify.yaml sanity), `/verify` (list hooks), `/verify run` (dry-run all hooks; use `/verify run index.html` to test matches).
 
-**Typical React/TS setup:** `npm run lint`, `tsc --noEmit`, or `vite build` as project hooks.
+**Typical React/TS:** `npx tsc --noEmit`, `npm run lint`, `npm test` as `after_edit` entries with `match` globs.
+
+**Browser smoke (built-in):** Playwright runs from the **mAgent venv** — no npm in user projects. See **`docs/PLAYWRIGHT_VERIFY.md`**. Optional `verify.yaml` is only for extra commands (lint, custom tests).
 
 ---
 

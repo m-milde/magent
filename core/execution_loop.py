@@ -26,6 +26,11 @@ from config import (
     SYNTAX_GATE_STRICT_UNKNOWN,
     TARGET_FILE_GATE_ENABLED,
     LLM_STREAM_RESPONSE,
+    BUILTIN_WEB_SMOKE_ENABLED,
+    BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
+    VERIFY_GATE_ENABLED,
+    VERIFY_GATE_MAX_RETRIES,
+    VERIFY_GATE_SKIP_WITHOUT_FULL,
     WORK_CLAIM_GATE_ENABLED,
 )
 from core.llm_chat import complete_chat
@@ -46,6 +51,11 @@ from interface.terminal_ui import AgentUI
 from memory.session_memory import SessionRecord
 from security.backups import BackupStore
 from security.confirm import tool_needs_confirmation
+from tools.builtin_web_smoke import (
+    builtin_web_smoke_nudge_message,
+    evaluate_builtin_web_smoke,
+)
+from tools.project_verify import evaluate_verify_gate, verify_gate_nudge_message
 from tools.verification import (
     EDIT_TOUCH_TOOLS,
     evaluate_syntax_gate,
@@ -183,6 +193,7 @@ class AgentSession:
         final_text = ""
         auto_continues = 0
         syntax_gate_retries = 0
+        verify_gate_retries = 0
         work_claim_retries = 0
         touched_paths: set[str] = set()
         successful_edits = 0
@@ -367,6 +378,87 @@ class AgentSession:
                             error=(
                                 "Syntax verification still failing on edited files after "
                                 f"{SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
+                            ),
+                        )
+
+                if BUILTIN_WEB_SMOKE_ENABLED and touched_paths:
+                    web_smoke = evaluate_builtin_web_smoke(
+                        self.workspace,
+                        touched_paths,
+                        skip_if_unavailable=BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
+                    )
+                    if (
+                        web_smoke.hooks_run
+                        or web_smoke.failures
+                        or web_smoke.skipped
+                    ):
+                        ui.verify_gate_summary(web_smoke)
+                    if not web_smoke.passed:
+                        if verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                            verify_gate_retries += 1
+                            ui.status(
+                                "Web smoke gate blocked completion — asking model to fix…"
+                            )
+                            ui.activity_note(
+                                f"Web smoke retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
+                            )
+                            self.messages.append(
+                                {
+                                    "role": "user",
+                                    "content": builtin_web_smoke_nudge_message(web_smoke),
+                                }
+                            )
+                            self.messages = trim_context(self.messages)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Built-in browser smoke still failing after "
+                                f"{VERIFY_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
+                            ),
+                        )
+
+                if VERIFY_GATE_ENABLED and touched_paths:
+                    verify_report = evaluate_verify_gate(
+                        self.workspace,
+                        touched_paths,
+                        permission=self.permission,
+                        skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
+                    )
+                    if verify_report.config_path and (
+                        verify_report.hooks_run
+                        or verify_report.failures
+                        or verify_report.skipped
+                    ):
+                        ui.verify_gate_summary(verify_report)
+                    if not verify_report.passed:
+                        if verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                            verify_gate_retries += 1
+                            ui.status(
+                                "Verify gate blocked completion — asking model to fix or explain…"
+                            )
+                            ui.activity_note(
+                                f"Verify gate retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
+                            )
+                            self.messages.append(
+                                {
+                                    "role": "user",
+                                    "content": verify_gate_nudge_message(verify_report),
+                                }
+                            )
+                            self.messages = trim_context(self.messages)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Project verify.yaml hooks still failing after "
+                                f"{VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
                             ),
                         )
 

@@ -24,6 +24,7 @@ from tools.validator_capabilities import (
     resolve_esbuild_argv,
     resolve_project_tsc,
 )
+from tools.web_coherence import expand_web_related_paths, web_coherence_checks
 
 EDIT_TOUCH_TOOLS = frozenset({"write_file", "edit_file"})
 
@@ -157,6 +158,70 @@ class _HtmlStructureParser(HTMLParser):
         self.errors.append(message)
 
 
+_HTML_VOID = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+_HTML_OPEN = re.compile(r"<([a-zA-Z][\w-]*)\b([^>]*)/?>", re.S)
+_HTML_CLOSE = re.compile(r"</([a-zA-Z][\w-]*)\s*>", re.S)
+
+
+def _lint_html_tag_stack(text: str) -> list[str]:
+    """Match open/close tags; stdlib HTMLParser auto-repairs invalid trees and misses this."""
+    issues: list[str] = []
+    stack: list[tuple[str, int]] = []
+    for line_no, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r"<!--.*?-->", "", raw)
+        if "<!" in line and "DOCTYPE" in line.upper():
+            continue
+        events: list[tuple[int, str, str]] = []
+        for m in _HTML_CLOSE.finditer(line):
+            events.append((m.start(), "close", m.group(1).lower()))
+        for m in _HTML_OPEN.finditer(line):
+            name = m.group(1).lower()
+            attrs = (m.group(2) or "").strip()
+            tag_raw = m.group(0)
+            if name in _HTML_VOID:
+                continue
+            if attrs.endswith("/") or tag_raw.rstrip().endswith("/>"):
+                continue
+            events.append((m.start(), "open", name))
+        events.sort(key=lambda item: item[0])
+        for _, kind, name in events:
+            if kind == "close":
+                if not stack:
+                    issues.append(f"Line {line_no}: extra </{name}> with no matching open tag")
+                    continue
+                open_name, open_line = stack.pop()
+                if open_name != name:
+                    issues.append(
+                        f"Line {line_no}: </{name}> does not match <{open_name}> opened on line {open_line}"
+                    )
+            else:
+                stack.append((name, line_no))
+        if len(issues) >= _MAX_ISSUES:
+            break
+    for open_name, open_line in reversed(stack):
+        issues.append(f"Line {open_line}: unclosed <{open_name}>")
+        if len(issues) >= _MAX_ISSUES:
+            break
+    return issues[:_MAX_ISSUES]
+
+
 def lint_universal(text: str, ext: str) -> list[str]:
     """Phase B: corruption checks on any checked text file."""
     issues: list[str] = []
@@ -215,6 +280,7 @@ def _lint_delimiter_balance(text: str, ext: str) -> list[str]:
 
 def lint_html(text: str) -> list[str]:
     issues: list[str] = []
+    issues.extend(_lint_html_tag_stack(text))
     for line_no, raw in enumerate(text.splitlines(), 1):
         stripped = raw.strip()
         if _SEPARATOR.match(stripped):
@@ -409,8 +475,9 @@ def _validate_css(path: str, text: str) -> dict:
 def _validate_html(path: str, text: str) -> dict:
     issues = lint_html(text)
     if issues:
-        return _validation_fail(path, "html", issues, method="html-heuristic")
-    return _validation_ok(path, "html", method="html-heuristic")
+        method = "html-structure" if any("extra </" in i or "unclosed <" in i or "does not match" in i for i in issues) else "html-heuristic"
+        return _validation_fail(path, "html", issues, method=method)
+    return _validation_ok(path, "html", method="html-structure")
 
 
 def _validate_toml(target: Path, path: str, text: str) -> dict:
@@ -542,7 +609,9 @@ class SyntaxGateReport:
             err = item.get("error") or item.get("errors")
             if isinstance(err, list):
                 err = "; ".join(err[:2])
-            lines.append(f"FAIL {item.get('path')}: {str(err)[:120]}")
+            tag = item.get("language") or ""
+            suffix = f" [{tag}]" if tag == "web" else ""
+            lines.append(f"FAIL {item.get('path')}{suffix}: {str(err)[:120]}")
         for item in self.unknowns:
             lines.append(f"UNKNOWN {item.get('path')}: no built-in checker ({item.get('note', '')[:80]})")
         if self.passed and not self.failures:
@@ -559,7 +628,7 @@ def evaluate_syntax_gate(
     *,
     strict_unknown: bool,
 ) -> SyntaxGateReport:
-    ordered = sorted(set(paths))
+    ordered = sorted(expand_web_related_paths(workspace, list(paths)))
     failures: list[dict] = []
     unknowns: list[dict] = []
     for path in ordered:
@@ -581,6 +650,7 @@ def evaluate_syntax_gate(
             unknowns.append(
                 {"path": path, "note": check.get("note", "no validator"), "check": check}
             )
+    failures.extend(web_coherence_checks(workspace, ordered))
     passed = not failures and (not strict_unknown or not unknowns)
     return SyntaxGateReport(touched=ordered, failures=failures, unknowns=unknowns, passed=passed)
 
@@ -588,6 +658,7 @@ def evaluate_syntax_gate(
 def syntax_gate_nudge_message(report: SyntaxGateReport) -> str:
     parts = [
         "Syntax verification blocked finishing this turn. Resolve every item below, then edit and validate_syntax.",
+        "Web FAIL items often need coordinated HTML + CSS + JS fixes (not chat-only summaries).",
         "",
     ]
     for item in report.failures:

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -160,7 +161,67 @@ def handle_slash_command(
         ui.status("Use /project analyze to re-scan.")
         return CommandResult(True)
 
+    if cmd == "/doctor":
+        from tools.builtin_web_smoke import doctor_web_smoke_lines
+        from tools.project_verify import doctor_verify_lines
+        from tools.verification import toolchain_status_lines
+
+        ws = session.workspace.resolve()
+        online = lmstudio.is_reachable()
+        ui.status(f"LM Studio: {'online' if online else 'offline'}")
+        ui.status(f"Workspace: {ws}")
+        ui.status(f"Writable: {os.access(ws, os.W_OK)}")
+        ui.status(f"Permission: {session.permission.value}")
+        for line in doctor_verify_lines(ws):
+            ui.status(line)
+        for line in doctor_web_smoke_lines():
+            ui.status(line)
+        ui.status("Syntax toolchain:")
+        for line in toolchain_status_lines():
+            ui.status(f"  {line}")
+        return CommandResult(True)
+
+    if cmd == "/verify":
+        from config import VERIFY_GATE_SKIP_WITHOUT_FULL
+        from tools.project_verify import (
+            evaluate_verify_gate,
+            hooks_for_edit,
+            load_verify_hooks,
+            verify_config_path,
+        )
+
+        path = verify_config_path(session.workspace)
+        if not path.is_file():
+            ui.status("No .local-agent/verify.yaml — see docs/examples/verify.yaml.example")
+            return CommandResult(True)
+        hooks, err = load_verify_hooks(session.workspace)
+        if err:
+            ui.error(err)
+            return CommandResult(True)
+        ui.status(f"Config: {path}")
+        for i, h in enumerate(hooks, 1):
+            match = f" match={h.match!r}" if h.match else " (always when gate runs)"
+            ui.status(f"  [{i}] {h.name}{match}")
+            ui.status(f"      $ {h.command[:120]}")
+        if args and args[0].lower() in ("run", "now", "test"):
+            touched = args[1:] if len(args) > 1 else ["."]
+            report = evaluate_verify_gate(
+                session.workspace,
+                touched,
+                permission=session.permission,
+                skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
+            )
+            for line in report.activity_lines():
+                ui.status(line)
+            if report.failures:
+                ui.error(report.failures[0].get("error", "verify failed"))
+        elif args:
+            matched = hooks_for_edit(hooks, args)
+            ui.status(f"Hooks matching {args}: {len(matched)}")
+        return CommandResult(True)
+
     if cmd == "/status":
+        from tools.project_verify import doctor_verify_lines
         from tools.verification import toolchain_status_lines
 
         online = lmstudio.is_reachable()
@@ -172,6 +233,8 @@ def handle_slash_command(
         ui.status(f"Session: {sid}")
         ui.status(f"Messages in context: {len(session.messages)}")
         ui.status(f"Global memory file: {GLOBAL_FILE}")
+        for line in doctor_verify_lines(session.workspace):
+            ui.status(f"  {line}")
         ui.status("Syntax toolchain:")
         for line in toolchain_status_lines():
             ui.status(f"  {line}")

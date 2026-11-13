@@ -271,7 +271,8 @@ def _attach_syntax_check(workspace: Path, result: dict[str, Any], path: str) -> 
     result["syntax_check"] = check
     if check.get("valid") is False:
         result["warning"] = (
-            "Edit saved but syntax_check reported errors — fix the file before telling the user the task is complete."
+            "Edit saved but syntax_check reported errors — fix the file before telling the user the task is complete. "
+            "The turn-end syntax gate blocks completion until valid=true (and web HTML+CSS+JS coherence passes)."
         )
     elif check.get("valid") is None:
         result["warning"] = (

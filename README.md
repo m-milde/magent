@@ -21,6 +21,8 @@ Repository: [https://github.com/mmilde-tech/magent](https://github.com/mmilde-te
 
 ## Quick start
 
+Use a **path without spaces** (e.g. `E:\work\magent`). Old install `Local agent`? Close the IDE, run `rename-to-magent.ps1`, then reopen the `magent` folder.
+
 ```powershell
 git clone https://github.com/mmilde-tech/magent.git
 cd magent

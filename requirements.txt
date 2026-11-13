@@ -2,3 +2,5 @@ openai>=1.40.0
 rich>=13.7.0
 prompt_toolkit>=3.0.43
 textual>=0.80.0
+pyyaml>=6.0
+playwright>=1.49.0
