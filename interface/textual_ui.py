@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from rich.markup import escape
+
+from config import ACTIVITY_HEARTBEAT_LOG_SEC, ACTIVITY_LIVE_LOG_INTERVAL_SEC
 
 from security.package_install import PackageInstallRequest, format_package_install_prompt
 
@@ -24,6 +27,9 @@ class TextualAgentUI:
     def __init__(self, app: LocalAgentApp) -> None:
         self.app = app
         self._llm_elapsed = 0
+        self._last_heartbeat_log = 0
+        self._last_live_log = 0.0
+        self._last_live_hint = ""
 
     def _write(self, markup: str) -> None:
         main_tid = getattr(self.app, "_thread_id", None)
@@ -46,30 +52,47 @@ class TextualAgentUI:
         self._write(f"[dim][{ts}] {escape(message)}[/]")
 
     def begin_turn_activity(self) -> None:
-        self.app.call_from_thread(self.app.reset_activity_log, expand=True)
+        self.app.call_from_thread(self.app.begin_turn_status)
 
     def end_turn_activity(self) -> None:
         self.app.call_from_thread(self.app.finish_activity_log)
 
     def llm_wait_start(self, step: int, model_id: str) -> None:
         self._llm_elapsed = 0
+        self._last_heartbeat_log = 0
+        self._last_live_log = 0.0
+        self._last_live_hint = ""
         short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
-        msg = f"Waiting on LM Studio — step {step} — {short}"
+        msg = f"[cyan]Step {step}[/] · [dim]Waiting for model[/] · {escape(short)}"
         self.app.call_from_thread(self.app.set_activity_busy, True, msg)
         self._activity_line(f"Step {step}: requesting completion from {model_id}")
 
+    def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
+        short = hint if len(hint) <= 100 else hint[:99] + "…"
+        self._last_live_hint = short
+        bar = f"[cyan]Step {step}[/] · [bold]{escape(short)}[/]"
+        self.app.call_from_thread(self.app.set_activity_busy, True, bar)
+        now = time.monotonic()
+        if (now - self._last_live_log) >= ACTIVITY_LIVE_LOG_INTERVAL_SEC:
+            self._last_live_log = now
+            self._write(f"[dim italic]··· {escape(short)}[/]\n")
+
     def llm_wait_tick(self, elapsed_sec: int, step: int, model_id: str) -> None:
         self._llm_elapsed = elapsed_sec
-        short = model_id if len(model_id) <= 36 else "…" + model_id[-33:]
-        self.app.call_from_thread(
-            self.app.set_activity_busy,
-            True,
-            f"LM Studio thinking — step {step} — {elapsed_sec}s — {short}",
-        )
-        self._activity_line(f"Still waiting… {elapsed_sec}s (step {step})")
+        hint = self._last_live_hint or "waiting for first tokens…"
+        short = hint if len(hint) <= 80 else hint[:79] + "…"
+        bar = f"[cyan]Step {step}[/] · {elapsed_sec}s · [bold]{escape(short)}[/]"
+        self.app.call_from_thread(self.app.set_activity_busy, True, bar)
+        if elapsed_sec - self._last_heartbeat_log < ACTIVITY_HEARTBEAT_LOG_SEC:
+            return
+        self._last_heartbeat_log = elapsed_sec
+        self._activity_line(f"Still on step {step} ({elapsed_sec}s) — {short}")
 
     def llm_wait_end(self) -> None:
-        self._activity_line("Model responded — processing output…")
+        if self._last_live_hint:
+            self._activity_line(f"Model done — last: {self._last_live_hint}")
+        else:
+            self._activity_line("Model responded — processing output…")
 
     def activity_note(self, message: str) -> None:
         self._activity_line(message)
@@ -153,7 +176,11 @@ class TextualAgentUI:
         for r in rows:
             mark = " ◀" if current_id and r.get("id") == current_id else ""
             lines.append(f"{r.get('id')}  {r.get('title','')[:36]}  {r.get('updated_at','')[:19]}{mark}")
-        self._write("[bold]Sessions[/]\n" + escape("\n".join(lines)))
+        self._write(
+            "[bold]Sessions[/] [dim](Ctrl+Shift+A copy log, then /resume id)[/]\n"
+            + escape("\n".join(lines))
+            + "\n"
+        )
 
     def show_diff(self, text: str) -> None:
         self._write(f"[bold]Diff[/]\n[dim]{escape(text[:6000])}[/]")
@@ -193,5 +220,5 @@ class TextualAgentUI:
             "[cyan]/project[/]  [cyan]/project analyze[/]\n"
             "[cyan]/exit[/]\n\n"
             "[dim]PLAN = outline only; ACT = tools. Images: /attach path or /attach clipboard (VLM required). "
-            "F2 activity log · /status (syntax toolchain) · /diff path · Ctrl+C stop stuck LM step · F1 help[/]\n"
+            "Ctrl+Shift+A copy output · F1 help[/]\n"
         )

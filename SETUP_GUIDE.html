@@ -1121,6 +1121,12 @@ python main.py --resume abc123def456</pre></div>
     <p>Full detail and Phases C–E (planned): <code>docs/TRUST_AND_VERIFICATION.md</code>.</p>
   </div>
 
+  <h2 class="section-title" id="ide">VS Code / Cursor</h2>
+  <div class="card">
+    <p>Open the <b>mAgent</b> clone in the IDE (not only your app project, unless you use tasks with a custom <code>-w</code> path). Start LM Studio, then <b>Terminal → Run Task…</b> and choose e.g. <b>mAgent: Classic UI (IDE terminal)</b> for a compact panel, or <b>mAgent: Textual UI</b> for the full layout.</p>
+    <p>Tasks are defined in <code>.vscode/tasks.json</code>; the prompt asks for the project folder to edit (<code>-w</code>).</p>
+  </div>
+
   <h2 class="section-title" id="agent-tasks">Example tasks</h2>
   <div class="card">
     <h3>Explore</h3>
@@ -1146,13 +1152,36 @@ Run npm run build and report errors.</pre></div>
     <div class="note">ComfyUI’s Python is separate (<code>Visual generator\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
   </div>
 
-  <h2 class="section-title" id="sessions">Sessions and rollback</h2>
+  <h2 class="section-title" id="sessions">Sessions, restart &amp; rollback</h2>
   <div class="card">
-    <p>Sessions stored in <code>your-clone/magent\sessions\*.json</code> — conversation + workspace path.</p>
+    <p>Sessions are saved in <code>your-clone/magent\sessions\&lt;id&gt;.json</code> — <b>model conversation</b> (messages and tool results), workspace path, model, and permission. Your <b>project files</b> are always on disk in the workspace; session files do not replace them.</p>
+
+    <h3>When the session is saved</h3>
+    <ul>
+      <li>After each <b>completed</b> agent turn</li>
+      <li>When you <code>/exit</code> or <b>Ctrl+Q</b> (Textual)</li>
+      <li>Before <code>/new</code> (old session is written first)</li>
+    </ul>
+    <p>There is no <code>/save</code> command — use <b>Ctrl+Q</b> or <code>/exit</code> before closing the window if a turn just finished.</p>
+
+    <h3>Restart and continue</h3>
+    <p><code>run.bat -w "…"</code> alone always starts a <b>new</b> session. To pick up the previous chat for the model:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>.\run.bat -w "E:\work\MySite" --resume a1b2c3d4e5f6</pre></div>
+    <p>Or inside the app: <code>/sessions</code> then <code>/resume a1b2c3d4e5f6</code> (session id also appears in the sidebar).</p>
+
+    <div class="table-wrap"><table>
+      <tr><th>Restored on resume</th><th>Not restored</th></tr>
+      <tr><td>Model memory of the chat (for the next prompt)</td><td>Visible chat log in the UI (starts empty)</td></tr>
+      <tr><td>Workspace, model, permission</td><td>A turn stopped mid-flight (e.g. long LM wait) — not saved</td></tr>
+      <tr><td>Files the agent already edited in the project</td><td><code>/history</code> list in a new window; use <code>/diff</code> / <code>backups\</code></td></tr>
+    </table></div>
+    <p class="note">After resume, say what to do next in plain language (e.g. <i>continue updating the docs</i>). Use <code>/diff</code> on risky paths before more edits.</p>
+
+    <h3>Commands</h3>
     <div class="code"><button type="button" class="copy">Copy</button><pre>/sessions
 /resume a1b2c3d4e5f6
 /new</pre></div>
-    <p>Before overwriting files, the agent copies prior content to <code>backups\</code>. Restore with <code>/rollback relative\path\file</code>.</p>
+    <p>Per-edit backups live under <code>your-clone/magent\backups\</code> (by workspace). Restore with <code>/rollback relative\path\file</code>.</p>
   </div>
 
   <h2 class="section-title" id="git-memory">Git and memory</h2>

@@ -5,7 +5,16 @@
 
 from __future__ import annotations
 
+import re
+
 from rich.markup import escape
+
+_RICH_MARKUP_TAG = re.compile(r"\[/?[^\]]+\]")
+
+
+def plain_from_markup(markup: str) -> str:
+    """Strip Rich/Textual markup for plain-text panes."""
+    return _RICH_MARKUP_TAG.sub("", markup)
 
 
 def diff_line_stats(unified: str) -> tuple[int, int]:

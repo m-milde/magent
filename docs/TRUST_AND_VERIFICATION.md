@@ -10,7 +10,7 @@ When the model stops calling tools and tries to end a turn:
 1. Every path touched via `write_file` / `edit_file` in that turn is collected.
 2. `validate_syntax` runs on each path (same logic as the tool).
 3. If any file has **`valid: false`**, the turn **does not finish**. The agent gets an automatic user-style nudge to fix errors (up to `SYNTAX_GATE_MAX_RETRIES` in `config.py`, default 4).
-4. The **activity log (F2)** shows per-edit `syntax_check` lines and a **Syntax gate** summary (`FAIL` / `UNKNOWN` / `Gate: passed`).
+4. The **chat log** shows dim progress lines for per-edit `syntax_check` and a **Syntax gate** summary (`FAIL` / `UNKNOWN` / `Gate: passed`).
 
 Settings in `config.py`:
 
@@ -80,7 +80,7 @@ Settings: `WORK_CLAIM_GATE_ENABLED`, `TARGET_FILE_GATE_ENABLED`, `MAX_WORK_CLAIM
 After each successful `write_file` / `edit_file`:
 
 - Chat log: header `path +N -M` and unified diff (green `+`, red `-`).
-- F2 activity: short `Diff path (+N -M)` line.
+- Chat log: short `Diff path (+N -M)` progress line.
 - `/diff path` uses the same colored renderer (from session backups).
 
 | Setting | Default | Meaning |

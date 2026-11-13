@@ -15,8 +15,6 @@ from typing import Any
 from openai import OpenAI
 
 from config import (
-    LLM_MAX_TOKENS,
-    LLM_TEMPERATURE,
     LM_STUDIO_API_KEY,
     LM_STUDIO_BASE_URL,
     MAX_AGENT_ITERATIONS,
@@ -27,9 +25,10 @@ from config import (
     SHOW_EDIT_DIFF_ON_SAVE,
     SYNTAX_GATE_STRICT_UNKNOWN,
     TARGET_FILE_GATE_ENABLED,
-    THINK_TAG_PATTERN,
+    LLM_STREAM_RESPONSE,
     WORK_CLAIM_GATE_ENABLED,
 )
+from core.llm_chat import complete_chat
 from core import lmstudio
 from core.context_manager import trim_context
 from core.conversation import build_system_prompt, build_system_prompt_for_turn
@@ -54,8 +53,7 @@ from tools.verification import (
 )
 
 
-def strip_think_blocks(text: str) -> str:
-    return re.sub(THINK_TAG_PATTERN, "", text, flags=re.S | re.I).strip()
+from core.text_sanitize import strip_think_blocks  # noqa: E402
 
 
 # Model promised work in prose but returned no tool_calls — common with some local LLMs.
@@ -206,22 +204,37 @@ class AgentSession:
                 pulse = threading.Thread(target=_heartbeat, daemon=True)
                 pulse.start()
                 try:
-                    response = self.client.chat.completions.create(
+                    use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
+
+                    def _on_live(hint: str) -> None:
+                        if hasattr(ui, "llm_live_preview"):
+                            ui.llm_live_preview(hint, iteration, self.model_id)
+
+                    message, llm_err = complete_chat(
+                        self.client,
                         model=self.model_id,
                         messages=self.messages,
                         tools=tools,
-                        tool_choice="auto",
-                        temperature=LLM_TEMPERATURE,
-                        max_tokens=LLM_MAX_TOKENS,
+                        stream=use_stream,
+                        on_live=_on_live if use_stream else None,
                     )
-                except Exception as e:
-                    return AgentRunResult(False, error=str(e), iterations=iteration)
+                    if llm_err and use_stream:
+                        ui.activity_note(
+                            f"Streaming unavailable ({llm_err[:120]}) — using single response"
+                        )
+                        message, llm_err = complete_chat(
+                            self.client,
+                            model=self.model_id,
+                            messages=self.messages,
+                            tools=tools,
+                            stream=False,
+                        )
+                    if llm_err:
+                        return AgentRunResult(False, error=llm_err, iterations=iteration)
                 finally:
                     stop_heartbeat.set()
                     ui.llm_wait_end()
 
-                choice = response.choices[0]
-                message = choice.message
                 assistant_content = strip_think_blocks(message.content or "")
                 tool_calls = message.tool_calls or []
 
@@ -259,7 +272,15 @@ class AgentSession:
                         if needs and not allowed:
                             result = {"success": False, "error": "Cancelled by user."}
                         else:
-                            ui.activity_note(f"Running {name}…")
+                            tool_path = ""
+                            try:
+                                tool_path = str(json.loads(args).get("path", "") or "").strip()
+                            except json.JSONDecodeError:
+                                pass
+                            run_label = f"Running {name}"
+                            if tool_path:
+                                run_label += f" → {tool_path}"
+                            ui.activity_note(f"{run_label}…")
                             result = execute_tool(name, args, ctx)
                         if name in EDIT_TOUCH_TOOLS:
                             rel_path = None
@@ -500,20 +521,36 @@ class AgentSession:
         ui.activity_note("Plan mode — no tools, waiting for model…")
         try:
             ui.llm_wait_start(1, self.model_id)
-            response = self.client.chat.completions.create(
+            use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
+
+            def _plan_live(hint: str) -> None:
+                if hasattr(ui, "llm_live_preview"):
+                    ui.llm_live_preview(hint, 1, self.model_id)
+
+            message, llm_err = complete_chat(
+                self.client,
                 model=self.model_id,
                 messages=plan_messages,
-                temperature=LLM_TEMPERATURE,
-                max_tokens=LLM_MAX_TOKENS,
+                tools=None,
+                stream=use_stream,
+                on_live=_plan_live if use_stream else None,
             )
-        except Exception as e:
-            return AgentRunResult(False, error=str(e), iterations=1)
+            if llm_err and use_stream:
+                message, llm_err = complete_chat(
+                    self.client,
+                    model=self.model_id,
+                    messages=plan_messages,
+                    tools=None,
+                    stream=False,
+                )
+            if llm_err:
+                return AgentRunResult(False, error=llm_err, iterations=1)
         finally:
             ui.llm_wait_end()
             ui.end_turn_activity()
 
-        assistant_content = strip_think_blocks(response.choices[0].message.content or "")
-        self.messages.append({"role": "assistant", "content": response.choices[0].message.content or ""})
+        assistant_content = strip_think_blocks(message.content or "")
+        self.messages.append({"role": "assistant", "content": message.content or ""})
         if assistant_content:
             ui.assistant_message(assistant_content)
         self.persist(last_user_preview=user_text)

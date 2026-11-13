@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -15,13 +17,42 @@ from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Button, Collapsible, LoadingIndicator, RichLog, Static, TextArea
+from textual.widgets import Button, RichLog, Static, TextArea
 
 from config import PermissionMode
 from core.execution_loop import AgentSession
 from interface.commands import CommandResult, handle_slash_command
 from interface.textual_ui import TextualAgentUI
+from security.diff_format import plain_from_markup
 from security.permissions import mode_label
+
+
+def _set_system_clipboard(text: str) -> None:
+    """Best-effort OS clipboard (Windows clip / OSC 52 is separate)."""
+    if sys.platform == "win32":
+        try:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $input"],
+                input=text,
+                text=True,
+                timeout=8,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                check=False,
+            )
+            return
+        except OSError:
+            pass
+    try:
+        subprocess.run(
+            ["clip"],
+            input=text,
+            text=True,
+            timeout=5,
+            shell=True,
+            check=False,
+        )
+    except OSError:
+        pass
 
 
 class PromptTextArea(TextArea):
@@ -121,7 +152,6 @@ class LocalAgentApp(App[None]):
     }
     #sidebar-title {
         text-style: bold;
-        color: #fafafa;
         padding-bottom: 1;
     }
     #status-sidebar {
@@ -129,73 +159,51 @@ class LocalAgentApp(App[None]):
     }
     #main-pane {
         width: 1fr;
+        height: 100%;
         border: none;
         background: #09090b;
     }
     #main-header {
-        height: 3;
-        padding: 0 1;
+        height: auto;
+        min-height: 1;
+        padding: 1 2 0 2;
         background: #18181b;
         color: #71717a;
         border: none;
-    }
-    #activity-wrap {
-        height: auto;
-        border: none;
-        background: #18181b;
-        padding: 0 1;
-    }
-    #activity-header {
-        height: 1;
-        padding: 0 0 1 0;
-    }
-    #activity-spinner {
-        width: 3;
-        height: 1;
-        display: none;
-        color: #3b82f6;
-    }
-    #activity-spinner.-visible {
-        display: block;
+        width: 100%;
     }
     #activity-status {
-        width: 1fr;
+        width: 100%;
+        padding: 0 2 1 2;
         color: #a1a1aa;
-    }
-    #activity-collapsible {
-        border: none;
         background: #18181b;
-        padding: 0;
     }
-    #activity_log {
-        height: 7;
-        max-height: 14;
-        border: none;
-        background: #0c0c0e;
-        padding: 0 1;
-        color: #a1a1aa;
-    }
-    #chat_log {
+    #chat-stack {
         height: 1fr;
+        width: 100%;
         border: none;
         background: #09090b;
-        padding: 1 2;
+        padding: 0 2 0 2;
+    }
+    #chat_log_rich {
+        width: 1fr;
+        height: 1fr;
+        min-height: 8;
+        border: none;
+        background: #09090b;
+        padding: 1 1;
     }
     #prompt-wrap {
         height: auto;
+        width: 100%;
         border: none;
         background: #18181b;
-        padding: 1 2;
-    }
-    #prompt-label {
-        color: #3b82f6;
-        width: 2;
-        padding-top: 1;
+        padding: 0 2 1 2;
     }
     #prompt-input {
         border: none;
         background: #27272a;
-        padding: 0 1;
+        padding: 1 1;
         color: #fafafa;
         width: 1fr;
         height: auto;
@@ -214,8 +222,8 @@ class LocalAgentApp(App[None]):
         Binding("escape", "cancel_run", "Stop current task", show=False),
         Binding("ctrl+l", "clear_log", "Clear log"),
         Binding("f1", "show_help", "Help"),
-        Binding("f2", "toggle_activity", "Activity log"),
         Binding("ctrl+shift+v", "attach_clipboard", "Paste screenshot", show=True),
+        Binding("ctrl+shift+a", "copy_all_output", "Copy all output", show=True),
     ]
 
     TITLE = "mAgent"
@@ -238,32 +246,25 @@ class LocalAgentApp(App[None]):
         self._ui = TextualAgentUI(self)
         self._confirm_event = threading.Event()
         self._confirm_result = False
+        self._chat_plain = ""
 
     def compose(self) -> ComposeResult:
         with Horizontal():
             with VerticalScroll(id="sidebar"):
-                yield Static("mAgent", id="sidebar-title")
+                yield Static("[#3b82f6]m[/][#fafafa]Agent[/]", id="sidebar-title", markup=True)
                 yield Static(id="status-sidebar")
             with Vertical(id="main-pane"):
                 yield Static(id="main-header")
-                with Container(id="activity-wrap"):
-                    with Horizontal(id="activity-header"):
-                        yield LoadingIndicator(id="activity-spinner")
-                        yield Static("[dim]Idle[/]", id="activity-status")
-                    with Collapsible(
-                        title="Activity details (F2 to expand/collapse)",
-                        collapsed=False,
-                        id="activity-collapsible",
-                    ):
-                        yield RichLog(
-                            id="activity_log",
-                            highlight=False,
-                            markup=True,
-                            wrap=True,
-                        )
-                yield RichLog(id="chat_log", highlight=True, markup=True, wrap=True)
-                with Horizontal(id="prompt-wrap"):
-                    yield Static(">", id="prompt-label")
+                yield Static("[dim]Idle[/]", id="activity-status", markup=True)
+                with Vertical(id="chat-stack"):
+                    yield RichLog(
+                        id="chat_log_rich",
+                        highlight=True,
+                        markup=True,
+                        wrap=True,
+                        auto_scroll=True,
+                    )
+                with Vertical(id="prompt-wrap"):
                     yield PromptTextArea(
                         "",
                         id="prompt-input",
@@ -277,10 +278,6 @@ class LocalAgentApp(App[None]):
 
     def on_mount(self) -> None:
         self._refresh_chrome()
-        self.write_log(
-            "[dim]Ready. Screenshots: copy with Win+Shift+S, then [cyan]Ctrl+Shift+V[/] or "
-            "[cyan]/attach clipboard[/] — not Ctrl+V (terminal is text only).[/]\n"
-        )
         self.query_one("#prompt-input", PromptTextArea).focus()
 
     def _refresh_chrome(self) -> None:
@@ -291,8 +288,7 @@ class LocalAgentApp(App[None]):
             ws = "…" + ws[-49:]
         header = (
             f"[bold]{mode_label(self.permission)}[/]  ·  "
-            f"{ws}  ·  session {sid[:8]}  "
-            f"[dim]Ctrl+Shift+V screenshot · F2 log · Ctrl+C stop · F1 help[/]"
+            f"{ws}  ·  session {sid[:8]}"
         )
         self.query_one("#main-header", Static).update(header)
 
@@ -314,33 +310,21 @@ class LocalAgentApp(App[None]):
         self.query_one("#status-sidebar", Static).update(body)
 
     def write_log(self, markup: str) -> None:
-        self.query_one("#chat_log", RichLog).write(markup)
+        self.query_one("#chat_log_rich", RichLog).write(markup)
+        self._chat_plain += plain_from_markup(markup)
 
     def set_activity_busy(self, busy: bool, status: str) -> None:
-        spinner = self.query_one("#activity-spinner", LoadingIndicator)
-        bar = self.query_one("#activity-status", Static)
-        bar.update(status)
-        if busy:
-            spinner.add_class("-visible")
-        else:
-            spinner.remove_class("-visible")
+        self.query_one("#activity-status", Static).update(status)
 
-    def reset_activity_log(self, *, expand: bool = True) -> None:
-        self.query_one("#activity_log", RichLog).clear()
-        collapsible = self.query_one("#activity-collapsible", Collapsible)
-        collapsible.collapsed = not expand
+    def begin_turn_status(self) -> None:
         self.set_activity_busy(True, "[cyan]Working…[/]")
 
     def append_activity_log(self, markup: str) -> None:
-        self.query_one("#activity_log", RichLog).write(markup + "\n")
+        """Progress lines go into the main chat log (no separate activity pane)."""
+        self.write_log(markup + "\n")
 
     def finish_activity_log(self) -> None:
         self.set_activity_busy(False, "[dim]Idle — ready for next prompt[/]")
-        self.append_activity_log("[dim]— task finished —[/]")
-
-    def action_toggle_activity(self) -> None:
-        collapsible = self.query_one("#activity-collapsible", Collapsible)
-        collapsible.collapsed = not collapsible.collapsed
 
     def action_attach_clipboard(self) -> None:
         """Grab Windows clipboard image (after Win+Shift+S) — terminals cannot paste images with Ctrl+V."""
@@ -372,7 +356,19 @@ class LocalAgentApp(App[None]):
         return self._confirm_result
 
     def action_clear_log(self) -> None:
-        self.query_one("#chat_log", RichLog).clear()
+        self.query_one("#chat_log_rich", RichLog).clear()
+        self._chat_plain = ""
+
+    def action_copy_all_output(self) -> None:
+        if not self._chat_plain.strip():
+            self.notify("Output is empty.", title="Copy")
+            return
+        self._push_selection_to_clipboard(self._chat_plain)
+
+    def _push_selection_to_clipboard(self, text: str) -> None:
+        self.copy_to_clipboard(text)
+        _set_system_clipboard(text)
+        self.notify("Copied to clipboard.", title="Output", timeout=2)
 
     def action_show_help(self) -> None:
         self._ui.help_text()

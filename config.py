@@ -21,6 +21,11 @@ LM_STUDIO_API_KEY = "local-agent"
 LLM_TIMEOUT_SEC = 300
 LLM_MAX_TOKENS = 8192
 LLM_TEMPERATURE = 0.3
+# Stream completions into the status bar + chat (falls back if LM Studio rejects stream+tools).
+LLM_STREAM_RESPONSE = True
+# How often to append a "still working" line while waiting (status bar updates every 4s).
+ACTIVITY_HEARTBEAT_LOG_SEC = 20
+ACTIVITY_LIVE_LOG_INTERVAL_SEC = 6
 MAX_AGENT_ITERATIONS = 30
 AUTO_ANALYZE_ON_START = True
 

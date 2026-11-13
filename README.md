@@ -39,7 +39,7 @@ pip install -r requirements.txt
 
 ## Features
 
-- **Textual UI** — sidebar, chat log, activity panel (F2), `Ctrl+Q` quit, confirm modals
+- **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all), `Ctrl+Q` quit
 - **PLAN / ACT** — `/plan` outline without tools; `/act` run with tools
 - **Screenshots** — `/attach clipboard` or `Ctrl+Shift+V` (Windows; needs a VLM in LM Studio)
 - **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads
@@ -51,6 +51,33 @@ pip install -r requirements.txt
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
 
 Sessions, backups, git tools — type `/help` in the app.
+
+## Sessions, save, and restart
+
+Session files live in **`magent/sessions/<id>.json`** (inside the mAgent install, not your project). They store the **model conversation** (messages, tools), workspace path, model, and permission.
+
+**When it saves:** after each **finished** agent turn, and when you **`/exit`** or **`Ctrl+Q`**. There is no `/save` command — quit cleanly if you want the latest chat on disk.
+
+**After restart:** a plain `run.bat -w "…"` starts a **new** session. To continue the old chat with the model:
+
+```powershell
+.\run.bat -w "C:\path\to\project" --resume YOUR_SESSION_ID
+```
+
+Or run mAgent and use **`/resume YOUR_SESSION_ID`** (id from **`/sessions`** or the sidebar).
+
+| After resume | |
+|--------------|---|
+| **Yes** | Model context (prior messages), workspace/model/permission, **file edits on disk** in your project |
+| **No** | On-screen chat log replay, a **stuck mid-turn** (not saved until the turn ends), in-window **`/history`** list (new process), PLAN mode / pending images |
+
+Use **`/diff path`** after resume before more destructive edits. One active agent per workspace is safest.
+
+## VS Code / Cursor
+
+Open the **mAgent** repo as the workspace (so `main.py` and `.venv` resolve). **Terminal → Run Task…** and pick e.g. **mAgent: Classic UI (IDE terminal)** or **mAgent: Textual UI** — you’ll be prompted for the project path (`-w`); default is the opened folder.
+
+Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be running first.
 
 ## Configuration (`config.py`)
 

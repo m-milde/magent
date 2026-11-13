@@ -152,6 +152,9 @@ class AgentUI:
     def llm_wait_end(self) -> None:
         pass
 
+    def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
+        self.status(f"[step {step}] {hint}")
+
     def activity_note(self, message: str) -> None:
         self.status(message)
 
