@@ -23,9 +23,41 @@ class ToolContext:
     workspace: Path
     permission: PermissionMode
     backups: BackupStore | None = None
+    ask_only: bool = False
 
 
-def openai_tool_schemas() -> list[dict]:
+ASK_MODE_TOOL_NAMES = frozenset(
+    {
+        "list_directory",
+        "project_tree",
+        "read_file",
+        "search_in_files",
+        "verify_file",
+        "validate_syntax",
+        "run_web_smoke",
+        "git_status",
+        "git_diff",
+        "git_log",
+    }
+)
+
+_ALL_TOOL_SCHEMAS: list[dict] | None = None
+
+
+def openai_tool_schemas(*, ask_only: bool = False) -> list[dict]:
+    global _ALL_TOOL_SCHEMAS
+    if _ALL_TOOL_SCHEMAS is None:
+        _ALL_TOOL_SCHEMAS = _build_tool_schemas()
+    if not ask_only:
+        return list(_ALL_TOOL_SCHEMAS)
+    return [
+        s
+        for s in _ALL_TOOL_SCHEMAS
+        if s.get("function", {}).get("name") in ASK_MODE_TOOL_NAMES
+    ]
+
+
+def _build_tool_schemas() -> list[dict]:
     return [
         {
             "type": "function",
@@ -185,6 +217,18 @@ def openai_tool_schemas() -> list[dict]:
         {
             "type": "function",
             "function": {
+                "name": "run_web_smoke",
+                "description": (
+                    "Run mAgent built-in headless browser smoke (Playwright in mAgent venv, not npm). "
+                    "Serves index.html from workspace; checks JS errors and #theme-toggle / dark-mode CSS. "
+                    "Use for smoke tests — never npm install playwright in the user project."
+                ),
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "validate_syntax",
                 "description": (
                     "Syntax-check a file (universal lint + language rules). "
@@ -287,6 +331,12 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
     except json.JSONDecodeError as e:
         return {"success": False, "error": f"Invalid tool arguments JSON: {e}"}
 
+    if ctx.ask_only and name not in ASK_MODE_TOOL_NAMES:
+        return {
+            "success": False,
+            "error": f"Tool {name} is not available in ASK mode. Use /act then retry with edit tools.",
+        }
+
     ws, perm, backups = ctx.workspace, ctx.permission, ctx.backups
 
     try:
@@ -328,6 +378,11 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
             return verify_tools.tool_verify_file(ws, args["path"])
         if name == "validate_syntax":
             return verify_tools.tool_validate_syntax(ws, args["path"])
+        if name == "run_web_smoke":
+            from config import BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE
+            from tools.builtin_web_smoke import tool_run_web_smoke
+
+            return tool_run_web_smoke(ws, skip_if_unavailable=BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE)
         if name == "run_terminal":
             return shell_tools.tool_run_terminal(ws, args["command"], perm, args.get("timeout_sec", 120))
         if name == "git_status":

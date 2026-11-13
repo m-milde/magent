@@ -8,6 +8,8 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
+CancelCheck = Callable[[], bool] | None
+
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessage
 from openai.types.chat.chat_completion_message_tool_call import (
@@ -77,6 +79,7 @@ def complete_chat(
     tools: list[dict] | None,
     stream: bool,
     on_live: LiveHook = None,
+    should_cancel: CancelCheck = None,
 ) -> tuple[ChatCompletionMessage | None, str | None]:
     """
     Returns (message, error). message matches non-streaming shape.
@@ -92,11 +95,16 @@ def complete_chat(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = "auto"
 
+    if should_cancel and should_cancel():
+        return None, "Cancelled"
+
     if not stream:
         try:
             response = client.chat.completions.create(**kwargs)
         except Exception as e:
             return None, str(e)
+        if should_cancel and should_cancel():
+            return None, "Cancelled"
         return response.choices[0].message, None
 
     kwargs["stream"] = True
@@ -105,12 +113,24 @@ def complete_chat(
     except Exception as e:
         return None, str(e)
 
+    def _close_stream() -> None:
+        close = getattr(stream_resp, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
     content_buf = ""
     tool_acc: dict[int, dict[str, Any]] = {}
     last_tool_hint = ""
     last_live_at = 0.0
+    cancelled = False
     try:
         for chunk in stream_resp:
+            if should_cancel and should_cancel():
+                cancelled = True
+                break
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -132,7 +152,13 @@ def complete_chat(
                     if on_live:
                         on_live(f"Preparing tool(s): {', '.join(names)}")
     except Exception as e:
+        _close_stream()
         return None, str(e)
+    finally:
+        _close_stream()
+
+    if cancelled:
+        return None, "Cancelled"
 
     tool_calls: list[ChatCompletionMessageToolCall] | None = None
     if tool_acc:

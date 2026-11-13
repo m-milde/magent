@@ -42,7 +42,7 @@ pip install -r requirements.txt
 ## Features
 
 - **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all), `Ctrl+Q` quit
-- **PLAN / ACT** — `/plan` outline without tools; `/act` run with tools
+- **PLAN / ASK / ACT** — `/plan` outline without tools; `/ask` read-only exploration; `/act` edit and run full tools
 - **Screenshots** — `/attach clipboard` or `Ctrl+Shift+V` (Windows; needs a VLM in LM Studio)
 - **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.

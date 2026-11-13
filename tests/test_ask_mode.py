@@ -1,0 +1,81 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from config import PermissionMode
+from core.agent_mode import activate_act, current_mode_key, mode_status_line, set_agent_mode, toggle_ask
+from core.conversation import ASK_MODE_ADDON, build_system_prompt_for_turn
+from core.execution_loop import AgentSession
+from core.tool_registry import ASK_MODE_TOOL_NAMES, ToolContext, execute_tool, openai_tool_schemas
+
+
+class AskModeTests(unittest.TestCase):
+    def test_ask_tool_list_excludes_writes(self) -> None:
+        names = {s["function"]["name"] for s in openai_tool_schemas(ask_only=True)}
+        self.assertIn("read_file", names)
+        self.assertIn("run_web_smoke", names)
+        self.assertNotIn("edit_file", names)
+        self.assertNotIn("run_terminal", names)
+        self.assertEqual(names, ASK_MODE_TOOL_NAMES)
+
+    def test_execute_tool_blocks_edit_in_ask_context(self) -> None:
+        ctx = ToolContext(
+            workspace=Path("."),
+            permission=PermissionMode.READ_ONLY,
+            ask_only=True,
+        )
+        result = execute_tool(
+            "edit_file",
+            json.dumps({"path": "a.txt", "old_string": "x", "new_string": "y"}),
+            ctx,
+        )
+        self.assertFalse(result["success"])
+        self.assertIn("ASK mode", result["error"])
+
+    def test_ask_mode_permission_stash(self) -> None:
+        session = AgentSession(
+            workspace=Path("."),
+            model_id="test",
+            permission=PermissionMode.FULL,
+        )
+        toggle_ask(session, ["on"])
+        self.assertTrue(session.ask_mode)
+        self.assertEqual(session.permission, PermissionMode.READ_ONLY)
+        self.assertEqual(session.permission_stash, PermissionMode.FULL)
+        activate_act(session)
+        self.assertFalse(session.ask_mode)
+        self.assertEqual(session.permission, PermissionMode.FULL)
+
+    def test_system_prompt_includes_ask_addon(self) -> None:
+        prompt = build_system_prompt_for_turn(
+            Path("."),
+            PermissionMode.READ_ONLY,
+            asking=True,
+        )
+        self.assertIn(ASK_MODE_ADDON.strip()[:40], prompt)
+
+    def test_mode_status_line(self) -> None:
+        session = AgentSession(workspace=Path("."), model_id="t", permission=PermissionMode.EDIT)
+        self.assertIn("ACT", mode_status_line(session))
+        toggle_ask(session, ["on"])
+        self.assertIn("ASK", mode_status_line(session))
+
+    def test_set_agent_mode_keys(self) -> None:
+        session = AgentSession(workspace=Path("."), model_id="t", permission=PermissionMode.EDIT)
+        set_agent_mode(session, "ask")
+        self.assertEqual(current_mode_key(session), "ask")
+        set_agent_mode(session, "plan")
+        self.assertEqual(current_mode_key(session), "plan")
+        set_agent_mode(session, "act")
+        self.assertEqual(current_mode_key(session), "act")
+
+
+if __name__ == "__main__":
+    unittest.main()

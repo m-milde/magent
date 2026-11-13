@@ -341,8 +341,9 @@ class AgentUI:
 | `/help` | Show this help |
 | `/model` | List models; `/model qwen` to switch (loads in LM Studio) |
 | `/model sync` | Point agent at the model you loaded in LM Studio |
-| `/plan` | Toggle PLAN (outline, no tools) vs ACT |
-| `/act` | ACT mode — run tools (execute a plan) |
+| `/plan` | Toggle PLAN (outline, no tools) |
+| `/ask` | Toggle ASK (read-only tools; explains / explores) |
+| `/act` | ACT mode — full tools (execute a plan or apply fixes) |
 | `/attach <path>` | Image with next message (vision model) |
 | `/attach clipboard` | Windows screenshot from clipboard |
 | `/attach clear` | Drop pending images |
@@ -359,6 +360,7 @@ class AgentUI:
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
 | `/doctor` | Health: LM Studio, workspace, verify.yaml, toolchain |
+| `/smoke` | Built-in headless browser smoke (mAgent Playwright; not npm) |
 | `/verify` | List project hooks; `/verify run` runs them (FULL) |
 | `/status` | LM Studio, session, syntax toolchain (Node/tsc/esbuild) |
 | `/exit` | Quit |

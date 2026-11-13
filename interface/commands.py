@@ -12,6 +12,7 @@ from pathlib import Path
 
 from config import PermissionMode
 from core import lmstudio
+from core.agent_mode import mode_status_line, set_agent_mode
 from core.conversation import build_system_prompt
 from core.vision import import_image_file, save_clipboard_image_windows
 from core.execution_loop import AgentSession
@@ -161,6 +162,27 @@ def handle_slash_command(
         ui.status("Use /project analyze to re-scan.")
         return CommandResult(True)
 
+    if cmd == "/smoke":
+        from config import BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE
+        from tools.builtin_web_smoke import run_builtin_web_smoke_now
+
+        report = run_builtin_web_smoke_now(
+            session.workspace, skip_if_unavailable=BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE
+        )
+        for line in report.activity_lines():
+            ui.status(line)
+        if report.passed:
+            if report.hooks_run:
+                ui.status("Web smoke: passed")
+            elif report.skipped:
+                ui.status(f"Web smoke: skipped — {report.skipped[0].get('reason', '?')}")
+            else:
+                ui.status("Web smoke: nothing to run")
+        else:
+            err = report.failures[0].get("error", "failed") if report.failures else "failed"
+            ui.error(err)
+        return CommandResult(True)
+
     if cmd == "/doctor":
         from tools.builtin_web_smoke import doctor_web_smoke_lines
         from tools.project_verify import doctor_verify_lines
@@ -242,18 +264,30 @@ def handle_slash_command(
 
     if cmd == "/plan":
         if args and args[0].lower() in ("off", "0", "false", "act"):
-            session.planning_mode = False
+            set_agent_mode(session, "act")
         elif args and args[0].lower() in ("on", "1", "true"):
-            session.planning_mode = True
+            set_agent_mode(session, "plan")
         else:
-            session.planning_mode = not session.planning_mode
-        state = "PLAN (no tools — outline only)" if session.planning_mode else "ACT (tools enabled)"
-        ui.status(f"Mode → {state}")
+            set_agent_mode(session, "act" if session.planning_mode else "plan")
+        _rebuild_messages(session)
+        ui.status(mode_status_line(session))
+        return CommandResult(True)
+
+    if cmd == "/ask":
+        if args and args[0].lower() in ("off", "0", "false", "act"):
+            set_agent_mode(session, "act")
+        elif args and args[0].lower() in ("on", "1", "true"):
+            set_agent_mode(session, "ask")
+        else:
+            set_agent_mode(session, "act" if session.ask_mode else "ask")
+        _rebuild_messages(session)
+        ui.status(mode_status_line(session))
         return CommandResult(True)
 
     if cmd == "/act":
-        session.planning_mode = False
-        ui.status("Mode → ACT (tools enabled). Send your instruction or 'execute the plan'.")
+        set_agent_mode(session, "act")
+        _rebuild_messages(session)
+        ui.status(f"{mode_status_line(session)} Send your instruction or 'execute the plan'.")
         return CommandResult(True)
 
     if cmd == "/attach":
@@ -295,6 +329,16 @@ def handle_slash_command(
 
     if cmd == "/permissions":
         order = [PermissionMode.READ_ONLY, PermissionMode.EDIT, PermissionMode.FULL]
+        if session.ask_mode:
+            stash = session.permission_stash or PermissionMode.EDIT
+            idx = order.index(stash)
+            session.permission_stash = order[(idx + 1) % len(order)]
+            session.permission = PermissionMode.READ_ONLY
+            _rebuild_messages(session)
+            ui.status(
+                f"ASK mode — disk access READ ONLY; after /act → {session.permission_stash.value}"
+            )
+            return CommandResult(True)
         idx = order.index(session.permission)
         session.permission = order[(idx + 1) % len(order)]
         _rebuild_messages(session)

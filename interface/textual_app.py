@@ -17,13 +17,21 @@ from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Button, RichLog, Static, TextArea
+from textual.widgets import Button, RichLog, Select, Static, TextArea
 
 from config import PermissionMode
 from core.execution_loop import AgentSession
+from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
 from interface.commands import CommandResult, handle_slash_command
 from interface.textual_ui import TextualAgentUI
 from security.diff_format import plain_from_markup
+from core.agent_mode import (
+    MODE_SELECT_OPTIONS,
+    current_mode_key,
+    mode_status_line,
+    set_agent_mode,
+    sidebar_agent_mode_markup,
+)
 from security.permissions import mode_label
 
 
@@ -103,7 +111,8 @@ class ConfirmScreen(ModalScreen[bool]):
         background: rgba(0,0,0,0.6);
     }
     #confirm-dialog {
-        width: min(88, 100);
+        width: 90%;
+        max-width: 88;
         max-height: 75%;
         border: none;
         background: #27272a;
@@ -199,6 +208,7 @@ class MAgentApp(App[None]):
         border: none;
         background: #09090b;
         padding: 1 1;
+        color: #d4d4d4;
     }
     #prompt-wrap {
         height: auto;
@@ -206,6 +216,7 @@ class MAgentApp(App[None]):
         border: none;
         background: #18181b;
         padding: 0 2 1 2;
+        align: left bottom;
     }
     #prompt-input {
         border: none;
@@ -217,6 +228,16 @@ class MAgentApp(App[None]):
         min-height: 3;
         max-height: 10;
         scrollbar-size-vertical: 1;
+    }
+    #mode-select {
+        width: 14;
+        min-width: 12;
+        max-width: 18;
+        height: auto;
+        min-height: 3;
+        margin: 0 0 0 1;
+        border: none;
+        background: #27272a;
     }
     #prompt-input:focus {
         border: none;
@@ -254,6 +275,7 @@ class MAgentApp(App[None]):
         self._confirm_event = threading.Event()
         self._confirm_result = False
         self._chat_plain = ""
+        self._mode_select_guard = False
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -266,12 +288,12 @@ class MAgentApp(App[None]):
                 with Vertical(id="chat-stack"):
                     yield RichLog(
                         id="chat_log_rich",
-                        highlight=True,
+                        highlight=False,
                         markup=True,
                         wrap=True,
                         auto_scroll=True,
                     )
-                with Vertical(id="prompt-wrap"):
+                with Horizontal(id="prompt-wrap"):
                     yield PromptTextArea(
                         "",
                         id="prompt-input",
@@ -282,12 +304,41 @@ class MAgentApp(App[None]):
                         tab_behavior="focus",
                         placeholder="Task… Win+Shift+S then Ctrl+Shift+V for screenshot · Enter send",
                     )
+                    yield Select(
+                        MODE_SELECT_OPTIONS,
+                        id="mode-select",
+                        value=current_mode_key(self.session),
+                        allow_blank=False,
+                        prompt=False,
+                    )
 
     def on_mount(self) -> None:
         self._refresh_chrome()
         self.query_one("#prompt-input", PromptTextArea).focus()
 
+    def _sync_mode_select(self) -> None:
+        sel = self.query_one("#mode-select", Select)
+        key = current_mode_key(self.session)
+        if sel.value == key:
+            return
+        self._mode_select_guard = True
+        try:
+            sel.value = key
+        finally:
+            self._mode_select_guard = False
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id != "mode-select" or self._mode_select_guard:
+            return
+        if event.value is Select.BLANK:
+            return
+        set_agent_mode(self.session, str(event.value))
+        self.session.refresh_system_prompt()
+        self._refresh_chrome()
+        self._ui.status(mode_status_line(self.session))
+
     def _refresh_chrome(self) -> None:
+        self._sync_mode_select()
         self._refresh_sidebar()
         sid = self.session.session_record.id if self.session.session_record else "—"
         ws = str(self.workspace)
@@ -301,14 +352,14 @@ class MAgentApp(App[None]):
 
     def _refresh_sidebar(self) -> None:
         sid = self.session.session_record.id if self.session.session_record else "—"
-        lm = "[green]online[/]" if self.lm_online else "[red]offline[/]"
+        lm = f"[{SUCCESS}]online[/]" if self.lm_online else f"[{ERROR}]offline[/]"
         body = (
             f"[bold]Connection[/]\nLM Studio {lm}\n\n"
             f"[bold]Model[/]\n{self.model_id}\n\n"
             f"[bold]Workspace[/]\n{self.workspace}\n\n"
             f"[bold]Permission[/]\n{mode_label(self.permission)}\n\n"
             f"[bold]Agent mode[/]\n"
-            f"{'[yellow]PLAN[/] (no tools)' if self.session.planning_mode else '[green]ACT[/] (tools)'}\n\n"
+            f"{sidebar_agent_mode_markup(self.session)}\n\n"
         )
         n_img = len(self.session.pending_images)
         if n_img:
@@ -324,7 +375,7 @@ class MAgentApp(App[None]):
         self.query_one("#activity-status", Static).update(status)
 
     def begin_turn_status(self) -> None:
-        self.set_activity_busy(True, "[cyan]Working…[/]")
+        self.set_activity_busy(True, f"[{ACCENT}]Working…[/]")
 
     def append_activity_log(self, markup: str) -> None:
         """Progress lines go into the main chat log (no separate activity pane)."""
@@ -372,7 +423,7 @@ class MAgentApp(App[None]):
             else:
                 self.call_from_thread(self._present_confirm, title, body)
         except Exception as exc:
-            self.write_log(f"[red]Confirm failed ({exc}) — denied.[/]\n")
+            self.write_log(f"[{ERROR}]Confirm failed ({exc}) — denied.[/]\n")
             return False
         if not self._confirm_event.wait(timeout=300):
             return False
@@ -397,6 +448,8 @@ class MAgentApp(App[None]):
         self._ui.help_text()
 
     def action_quit(self) -> None:
+        self.session.signal_cancel()
+        self.workers.cancel_group(self, "agent")
         self.session.persist()
         self.exit()
 
@@ -414,9 +467,12 @@ class MAgentApp(App[None]):
 
     def action_cancel_run(self) -> None:
         """Stop the in-progress agent turn (between tool steps when possible)."""
+        self.session.signal_cancel()
         cancelled = self.workers.cancel_group(self, "agent")
         if cancelled:
-            self.write_log("\n[yellow]Stopped current task.[/] You can enter a new instruction.\n")
+            self.write_log(
+                f"\n[{WARN}]Stopped current task.[/] [{FG_DIM}]You can enter a new instruction.[/]\n"
+            )
         else:
             self.write_log(
                 "\n[dim]Nothing to stop — or still waiting on LM Studio (up to a few minutes). "
@@ -433,7 +489,15 @@ class MAgentApp(App[None]):
                 return
             if any(
                 line.startswith(p)
-                for p in ("/permissions", "/workspace", "/model", "/plan", "/act", "/attach")
+                for p in (
+                    "/permissions",
+                    "/workspace",
+                    "/model",
+                    "/plan",
+                    "/ask",
+                    "/act",
+                    "/attach",
+                )
             ):
                 self.call_from_thread(self._sync_sidebar_from_session)
             return

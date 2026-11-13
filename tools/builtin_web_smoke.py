@@ -124,22 +124,13 @@ def should_run_builtin_web_smoke(workspace: Path, touched_paths: set[str] | list
     return _entry_html(workspace) is not None
 
 
-def evaluate_builtin_web_smoke(
-    workspace: Path,
-    touched_paths: set[str] | list[str],
+def _execute_web_smoke(
+    ws: Path,
+    entry_rel: str,
     *,
     skip_if_unavailable: bool,
 ) -> VerifyGateReport:
-    ws = workspace.resolve()
     report = VerifyGateReport(config_path=None, title=GATE_TITLE)
-    if not should_run_builtin_web_smoke(ws, touched_paths):
-        report.passed = True
-        return report
-
-    entry = _entry_html(ws)
-    assert entry is not None
-    entry_rel = entry.relative_to(ws).as_posix()
-
     try:
         from playwright.sync_api import sync_playwright  # noqa: F401
     except ImportError:
@@ -193,6 +184,65 @@ def evaluate_builtin_web_smoke(
     report.hooks_run.append(GATE_TITLE)
     report.passed = True
     return report
+
+
+def run_builtin_web_smoke_now(
+    workspace: Path,
+    *,
+    skip_if_unavailable: bool,
+) -> VerifyGateReport:
+    """Headless smoke on demand (slash command / run_web_smoke tool)."""
+    ws = workspace.resolve()
+    entry = _entry_html(ws)
+    if entry is None:
+        report = VerifyGateReport(config_path=None, title=GATE_TITLE)
+        report.failures.append(
+            {"name": GATE_TITLE, "error": "No index.html in workspace root"}
+        )
+        report.passed = False
+        return report
+    entry_rel = entry.relative_to(ws).as_posix()
+    return _execute_web_smoke(ws, entry_rel, skip_if_unavailable=skip_if_unavailable)
+
+
+def tool_run_web_smoke(workspace: Path, *, skip_if_unavailable: bool) -> dict[str, Any]:
+    report = run_builtin_web_smoke_now(workspace, skip_if_unavailable=skip_if_unavailable)
+    out: dict[str, Any] = {
+        "success": True,
+        "passed": report.passed,
+        "skipped": bool(report.skipped),
+        "hooks_run": list(report.hooks_run),
+    }
+    if report.failures:
+        out["passed"] = False
+        out["error"] = report.failures[0].get("error", "web smoke failed")
+        out["failures"] = report.failures
+    if report.skipped:
+        out["skipped_reason"] = report.skipped[0].get("reason", "skipped")
+    if report.passed and report.hooks_run:
+        out["message"] = (
+            "Built-in headless Chromium smoke passed (mAgent venv). "
+            "Checks page load, JS errors, and #theme-toggle + body.dark-mode + CSS background change if present."
+        )
+    return out
+
+
+def evaluate_builtin_web_smoke(
+    workspace: Path,
+    touched_paths: set[str] | list[str],
+    *,
+    skip_if_unavailable: bool,
+) -> VerifyGateReport:
+    ws = workspace.resolve()
+    report = VerifyGateReport(config_path=None, title=GATE_TITLE)
+    if not should_run_builtin_web_smoke(ws, touched_paths):
+        report.passed = True
+        return report
+
+    entry = _entry_html(ws)
+    assert entry is not None
+    entry_rel = entry.relative_to(ws).as_posix()
+    return _execute_web_smoke(ws, entry_rel, skip_if_unavailable=skip_if_unavailable)
 
 
 def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:

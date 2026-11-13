@@ -36,7 +36,7 @@ from config import (
 from core.llm_chat import complete_chat
 from core import lmstudio
 from core.context_manager import trim_context
-from core.conversation import build_system_prompt, build_system_prompt_for_turn
+from core.conversation import build_system_prompt_for_turn
 from core.turn_integrity import (
     collect_target_paths,
     failing_targets,
@@ -117,20 +117,46 @@ class AgentSession:
     permission: PermissionMode
     streaming: bool = True
     planning_mode: bool = False
+    ask_mode: bool = False
+    permission_stash: PermissionMode | None = None
     pending_images: list[Path] = field(default_factory=list)
     messages: list[dict[str, Any]] = field(default_factory=list)
     session_record: SessionRecord | None = None
     backups: BackupStore = field(init=False)
     client: OpenAI = field(init=False)
+    cancel_event: threading.Event = field(init=False)
+    _client_closed: bool = field(default=False, repr=False)
 
     def __post_init__(self) -> None:
         self.client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600)
+        self.cancel_event = threading.Event()
         self.backups = BackupStore(self.workspace)
+
+    def signal_cancel(self) -> None:
+        """Abort in-flight LM Studio HTTP stream (server stops when client disconnects)."""
+        self.cancel_event.set()
+        try:
+            self.client.close()
+        except Exception:
+            pass
+        self._client_closed = True
+
+    def _ensure_client(self) -> None:
+        if self._client_closed:
+            self.client = OpenAI(
+                base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600
+            )
+            self._client_closed = False
         if not self.messages:
             self.refresh_system_prompt()
 
     def refresh_system_prompt(self) -> None:
-        prompt = build_system_prompt(self.workspace, self.permission)
+        prompt = build_system_prompt_for_turn(
+            self.workspace,
+            self.permission,
+            planning=self.planning_mode,
+            asking=self.ask_mode,
+        )
         if self.messages and self.messages[0].get("role") == "system":
             self.messages[0] = {"role": "system", "content": prompt}
         else:
@@ -155,6 +181,8 @@ class AgentSession:
         image_paths: list[Path] | None = None,
     ) -> AgentRunResult:
         image_paths = list(image_paths or [])
+        self.cancel_event.clear()
+        self._ensure_client()
         if self.planning_mode:
             return self._run_plan_turn(user_text, ui, image_paths=image_paths)
         resolved_id, sync_note = lmstudio.reconcile_model_choice(self.model_id)
@@ -188,8 +216,18 @@ class AgentSession:
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.messages = trim_context(self.messages)
-        tools = openai_tool_schemas()
-        ctx = ToolContext(workspace=self.workspace, permission=self.permission, backups=self.backups)
+        tools = openai_tool_schemas(ask_only=self.ask_mode)
+        effective_perm = (
+            PermissionMode.READ_ONLY if self.ask_mode else self.permission
+        )
+        ctx = ToolContext(
+            workspace=self.workspace,
+            permission=effective_perm,
+            backups=self.backups,
+            ask_only=self.ask_mode,
+        )
+        if self.ask_mode:
+            ui.activity_note("Ask mode — read-only tools (use /act to edit)")
         final_text = ""
         auto_continues = 0
         syntax_gate_retries = 0
@@ -209,6 +247,8 @@ class AgentSession:
                 def _heartbeat(step: int = iteration) -> None:
                     elapsed = 0
                     while not stop_heartbeat.wait(4.0):
+                        if stop_heartbeat.is_set() or self.cancel_event.is_set():
+                            break
                         elapsed += 4
                         ui.llm_wait_tick(elapsed, step, self.model_id)
 
@@ -228,7 +268,15 @@ class AgentSession:
                         tools=tools,
                         stream=use_stream,
                         on_live=_on_live if use_stream else None,
+                        should_cancel=self.cancel_event.is_set,
                     )
+                    if self.cancel_event.is_set():
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error="Turn cancelled.",
+                        )
                     if llm_err and use_stream:
                         ui.activity_note(
                             f"Streaming unavailable ({llm_err[:120]}) — using single response"
@@ -239,6 +287,14 @@ class AgentSession:
                             messages=self.messages,
                             tools=tools,
                             stream=False,
+                            should_cancel=self.cancel_event.is_set,
+                        )
+                    if self.cancel_event.is_set() or llm_err == "Cancelled":
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error="Turn cancelled.",
                         )
                     if llm_err:
                         return AgentRunResult(False, error=llm_err, iterations=iteration)
@@ -462,10 +518,14 @@ class AgentSession:
                             ),
                         )
 
-                if WORK_CLAIM_GATE_ENABLED and work_claim_without_disk_edit(
-                    user_text,
-                    final_text,
-                    successful_edits=successful_edits,
+                if (
+                    not self.ask_mode
+                    and WORK_CLAIM_GATE_ENABLED
+                    and work_claim_without_disk_edit(
+                        user_text,
+                        final_text,
+                        successful_edits=successful_edits,
+                    )
                 ):
                     if work_claim_retries < MAX_WORK_CLAIM_RETRIES:
                         work_claim_retries += 1
@@ -495,7 +555,7 @@ class AgentSession:
                         ),
                     )
 
-                if TARGET_FILE_GATE_ENABLED and (
+                if not self.ask_mode and TARGET_FILE_GATE_ENABLED and (
                     user_fix_intent(user_text) or touched_paths or _DONE_HINT.search(final_text)
                 ):
                     targets = collect_target_paths(
@@ -529,7 +589,8 @@ class AgentSession:
                         )
 
                 if (
-                    assistant_promised_action_without_tools(assistant_content)
+                    not self.ask_mode
+                    and assistant_promised_action_without_tools(assistant_content)
                     and auto_continues < MAX_AUTO_CONTINUE
                 ):
                     auto_continues += 1
@@ -626,6 +687,7 @@ class AgentSession:
                 tools=None,
                 stream=use_stream,
                 on_live=_plan_live if use_stream else None,
+                should_cancel=self.cancel_event.is_set,
             )
             if llm_err and use_stream:
                 message, llm_err = complete_chat(
@@ -634,7 +696,10 @@ class AgentSession:
                     messages=plan_messages,
                     tools=None,
                     stream=False,
+                    should_cancel=self.cancel_event.is_set,
                 )
+            if self.cancel_event.is_set() or llm_err == "Cancelled":
+                return AgentRunResult(False, error="Turn cancelled.", iterations=1)
             if llm_err:
                 return AgentRunResult(False, error=llm_err, iterations=1)
         finally:

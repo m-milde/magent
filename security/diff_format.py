@@ -9,6 +9,8 @@ import re
 
 from rich.markup import escape
 
+from interface.chat_palette import ACCENT, DIFF_ADD, DIFF_DEL, FG_DIM
+
 _RICH_MARKUP_TAG = re.compile(r"\[/?[^\]]+\]")
 
 
@@ -39,17 +41,17 @@ def truncate_unified_diff(unified: str, max_lines: int, *, path: str = "") -> tu
 
 
 def format_diff_markup(unified: str) -> str:
-    """Rich markup: red removals, green additions (Textual chat log)."""
+    """Rich markup: muted removals / additions (Cursor-like)."""
     out: list[str] = []
     for line in unified.splitlines():
         if line.startswith("+++") or line.startswith("---"):
-            out.append(f"[dim]{escape(line)}[/]")
+            out.append(f"[{FG_DIM}]{escape(line)}[/]")
         elif line.startswith("@@"):
-            out.append(f"[cyan]{escape(line)}[/]")
+            out.append(f"[{ACCENT}]{escape(line)}[/]")
         elif line.startswith("+"):
-            out.append(f"[green]{escape(line)}[/]")
+            out.append(f"[{DIFF_ADD}]{escape(line)}[/]")
         elif line.startswith("-"):
-            out.append(f"[red]{escape(line)}[/]")
+            out.append(f"[{DIFF_DEL}]{escape(line)}[/]")
         else:
-            out.append(escape(line))
+            out.append(f"[{FG_DIM}]{escape(line)}[/]")
     return "\n".join(out)

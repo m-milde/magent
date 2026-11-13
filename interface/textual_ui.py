@@ -13,7 +13,18 @@ from typing import TYPE_CHECKING
 from rich.markup import escape
 
 from config import ACTIVITY_HEARTBEAT_LOG_SEC
-
+from interface.chat_palette import (
+    ACCENT,
+    CMD,
+    ERROR,
+    FG_DIM,
+    FG_MUTED,
+    LABEL_AGENT,
+    LABEL_TOOL,
+    LABEL_USER,
+    SUCCESS,
+    timestamp,
+)
 from security.package_install import PackageInstallRequest, format_package_install_prompt
 
 if TYPE_CHECKING:
@@ -31,31 +42,40 @@ class TextualAgentUI:
         self._last_logged_hint = ""
         self._last_nudge_bucket = 0
 
+    def _call_ui(self, callback, *args, **kwargs) -> None:
+        """Thread-safe UI update; no-op after Textual app has exited."""
+        try:
+            self.app.call_from_thread(callback, *args, **kwargs)
+        except RuntimeError as exc:
+            if "App is not running" in str(exc):
+                return
+            raise
+
     def _write(self, markup: str) -> None:
         main_tid = getattr(self.app, "_thread_id", None)
         if main_tid is not None and threading.get_ident() == main_tid:
             self.app.write_log(markup)
         else:
-            self.app.call_from_thread(self.app.write_log, markup)
+            self._call_ui(self.app.write_log, markup)
 
     def show_splash(self, **_kwargs) -> None:
         pass  # Textual layout shows status in sidebar
 
     def user_input_echo(self, text: str) -> None:
-        self._write(f"\n[bold cyan]You[/]\n{escape(text)}\n")
+        self._write(f"\n[bold {LABEL_USER}]You[/]\n[{FG_MUTED}]{escape(text)}[/]\n")
 
     def assistant_message(self, text: str) -> None:
-        self._write(f"\n[bold magenta]Agent[/]\n{escape(text)}\n")
+        self._write(f"\n[bold {LABEL_AGENT}]Agent[/]\n[{FG_MUTED}]{escape(text)}[/]\n")
 
     def status(self, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
-        self._write(f"[dim][{ts}] {escape(message)}[/]")
+        self._write(f"{timestamp(ts)} [{FG_DIM}]{escape(message)}[/]")
 
     def begin_turn_activity(self) -> None:
-        self.app.call_from_thread(self.app.begin_turn_status)
+        self._call_ui(self.app.begin_turn_status)
 
     def end_turn_activity(self) -> None:
-        self.app.call_from_thread(self.app.finish_activity_log)
+        self._call_ui(self.app.finish_activity_log)
 
     def llm_wait_start(self, step: int, model_id: str) -> None:
         self._llm_elapsed = 0
@@ -64,20 +84,24 @@ class TextualAgentUI:
         self._last_logged_hint = ""
         self._last_nudge_bucket = 0
         short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
-        msg = f"[cyan]Step {step}[/] · [dim]Waiting for model[/] · {escape(short)}"
-        self.app.call_from_thread(self.app.set_activity_busy, True, msg)
+        msg = (
+            f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]Waiting for model[/] · "
+            f"[{FG_MUTED}]{escape(short)}[/]"
+        )
+        self._call_ui(self.app.set_activity_busy, True, msg)
         self._activity_line(f"Step {step}: calling LM Studio ({short})")
 
     def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
         short = hint if len(hint) <= 100 else hint[:99] + "…"
         self._last_live_hint = short
-        bar = f"[cyan]Step {step}[/] · [bold]{escape(short)}[/]"
-        self.app.call_from_thread(self.app.set_activity_busy, True, bar)
+        bar = f"[{ACCENT}]Step {step}[/] · [{FG_MUTED}]{escape(short)}[/]"
+        self._call_ui(self.app.set_activity_busy, True, bar)
         if short == self._last_logged_hint:
             return
         self._last_logged_hint = short
         line = self._format_stream_hint(short)
-        if line:
+        # Live token preview is in the status bar; avoid spamming duplicate "Model output:" lines.
+        if line and not line.startswith("Model output:"):
             self._activity_line(line)
 
     def _format_stream_hint(self, hint: str) -> str | None:
@@ -118,8 +142,11 @@ class TextualAgentUI:
         self._llm_elapsed = elapsed_sec
         hint = self._last_live_hint or "waiting for first tokens…"
         short = hint if len(hint) <= 80 else hint[:79] + "…"
-        bar = f"[cyan]Step {step}[/] · {elapsed_sec}s · [bold]{escape(short)}[/]"
-        self.app.call_from_thread(self.app.set_activity_busy, True, bar)
+        bar = (
+            f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]{elapsed_sec}s[/] · "
+            f"[{FG_MUTED}]{escape(short)}[/]"
+        )
+        self._call_ui(self.app.set_activity_busy, True, bar)
         if elapsed_sec - self._last_heartbeat_log < ACTIVITY_HEARTBEAT_LOG_SEC:
             return
         self._last_heartbeat_log = elapsed_sec
@@ -138,7 +165,10 @@ class TextualAgentUI:
 
     def _activity_line(self, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
-        self.app.call_from_thread(self.app.append_activity_log, f"[dim][{ts}][/] {escape(message)}")
+        self._call_ui(
+            self.app.append_activity_log,
+            f"{timestamp(ts)} [{FG_MUTED}]{escape(message)}[/]",
+        )
 
     def iteration_start(self, n: int) -> None:
         # Step banner is logged once in llm_wait_start (avoid duplicate "Step N…" lines).
@@ -149,7 +179,9 @@ class TextualAgentUI:
             pretty = json.dumps(json.loads(args), indent=2, ensure_ascii=False)
         except json.JSONDecodeError:
             pretty = args
-        self._write(f"\n[bold turquoise2]▸ {escape(name)}[/]\n[dim]{escape(pretty)}[/]")
+        self._write(
+            f"\n[bold {LABEL_TOOL}]▸ {escape(name)}[/]\n[{FG_DIM}]{escape(pretty)}[/]"
+        )
 
     def tool_result(self, name: str, result: dict) -> None:
         ok = result.get("success", False)
@@ -157,8 +189,8 @@ class TextualAgentUI:
         preview = json.dumps(result, indent=2, ensure_ascii=False)
         if len(preview) > 900:
             preview = preview[:900] + "…"
-        color = "green" if ok else "red"
-        self._write(f"[{color}]{mark} {escape(name)}[/]\n[dim]{escape(preview)}[/]")
+        color = SUCCESS if ok else ERROR
+        self._write(f"[{color}]{mark} {escape(name)}[/]\n[{FG_DIM}]{escape(preview)}[/]")
         check = result.get("syntax_check")
         if isinstance(check, dict) and check.get("path"):
             valid = check.get("valid")
@@ -201,7 +233,7 @@ class TextualAgentUI:
         return self.app.ask_confirm("Package install", body)
 
     def error(self, message: str) -> None:
-        self._write(f"\n[bold red]Error[/] {escape(message)}\n")
+        self._write(f"\n[bold {ERROR}]Error[/] [{FG_MUTED}]{escape(message)}[/]\n")
 
     def models_table(self, llms, current: str | None) -> None:
         lines = []
@@ -229,7 +261,7 @@ class TextualAgentUI:
         )
 
     def show_diff(self, text: str) -> None:
-        self._write(f"[bold]Diff[/]\n[dim]{escape(text[:6000])}[/]")
+        self._write(f"[bold {LABEL_AGENT}]Diff[/]\n[{FG_DIM}]{escape(text[:6000])}[/]")
 
     def show_edit_diff(self, info: dict) -> None:
         from config import MAX_EDIT_DIFF_LINES
@@ -245,8 +277,8 @@ class TextualAgentUI:
         body, truncated = truncate_unified_diff(raw, MAX_EDIT_DIFF_LINES, path=path)
         note = " [dim](truncated — use /diff)[/]" if truncated else ""
         header = (
-            f"\n[bold turquoise2]{escape(path)}[/] "
-            f"[green]+{added}[/] [red]-{removed}[/]{note}\n"
+            f"\n[bold {LABEL_TOOL}]{escape(path)}[/] "
+            f"[{SUCCESS}]+{added}[/] [{ERROR}]-{removed}[/]{note}\n"
         )
         self._write(header + format_diff_markup(body) + "\n")
         self._activity_line(f"Diff {path} (+{added} -{removed})")
@@ -256,16 +288,18 @@ class TextualAgentUI:
         self._write(f"[bold]{escape(title)}[/]\n{escape(preview)}\n")
 
     def help_text(self) -> None:
+        c = CMD
+        d = FG_DIM
         self._write(
-            "\n[bold underline]Commands[/] (type at the prompt)\n\n"
-            "[cyan]/help[/]  [cyan]/doctor[/]  [cyan]/verify[/]  [cyan]/status[/]  "
-            "[cyan]/plan[/]  [cyan]/act[/]  "
-            "[cyan]/attach[/]  [cyan]/model[/]  [cyan]/workspace[/]  [cyan]/permissions[/]\n"
-            "[cyan]/clear[/]  [cyan]/new[/]  [cyan]/sessions[/]  [cyan]/resume[/]  "
-            "[cyan]/history[/]\n"
-            "[cyan]/diff[/]  [cyan]/rollback[/]  [cyan]/memory[/]  "
-            "[cyan]/project[/]  [cyan]/project analyze[/]\n"
-            "[cyan]/exit[/]\n\n"
-            "[dim]PLAN = outline only; ACT = tools. Images: /attach path or /attach clipboard (VLM required). "
-            "Ctrl+Shift+A copy output · F1 help[/]\n"
+            f"\n[bold {LABEL_AGENT}]Commands[/] [{d}](type at the prompt)[/]\n\n"
+            f"[{c}]/help[/]  [{c}]/doctor[/]  [{c}]/smoke[/]  [{c}]/verify[/]  [{c}]/status[/]  "
+            f"[{c}]/plan[/]  [{c}]/ask[/]  [{c}]/act[/]  "
+            f"[{c}]/attach[/]  [{c}]/model[/]  [{c}]/workspace[/]  [{c}]/permissions[/]\n"
+            f"[{c}]/clear[/]  [{c}]/new[/]  [{c}]/sessions[/]  [{c}]/resume[/]  "
+            f"[{c}]/history[/]\n"
+            f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/memory[/]  "
+            f"[{c}]/project[/]  [{c}]/project analyze[/]\n"
+            f"[{c}]/exit[/]\n\n"
+            f"[{d}]PLAN = outline; ASK = read-only tools; ACT = edit. Images: /attach path or clipboard (VLM). "
+            f"Ctrl+Shift+A copy output · F1 help[/]\n"
         )
