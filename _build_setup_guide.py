@@ -16,7 +16,13 @@ head_fixes = [
         '<meta name="description" content="mAgent setup: LM Studio, Python agent, workspace tools, sessions, and full-screen Textual UI — fully local coding assistant.">',
     ),
     ("<title>Local AI Visual Studio — Setup Guide</title>", "<title>mAgent — Setup Guide</title>"),
-    ("<span class=\"topbar-title\">Setup guide</span>", "<span class=\"topbar-title\">mAgent</span>"),
+    (
+        "<span class=\"topbar-title\">Setup guide</span>",
+        """<div class="topbar-brand">
+    <img src="magent.png" alt="" class="topbar-logo" width="112" height="30" decoding="async">
+    <span class="topbar-title">mAgent</span>
+  </div>""",
+    ),
 ]
 
 hero_old = """<header class="hero">
@@ -53,7 +59,8 @@ hero_old = """<header class="hero">
 
 hero_new = """<header class="hero">
 
-  <h1>mAgent</h1>
+  <img src="magent.png" alt="mAgent — local LM Studio coding agent" class="hero-logo" width="320" height="86" decoding="async">
+  <h1 class="sr-only">mAgent</h1>
 
   <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs. Works alongside your existing <strong>ComfyUI</strong> image pipeline.</p>
 

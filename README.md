@@ -3,9 +3,15 @@
   mAgent — local LM Studio coding agent — See LICENSE.
 -->
 
+<p align="center">
+  <img src="magent.png" alt="mAgent — local LM Studio coding agent" width="320">
+</p>
+
 # mAgent
 
 Fully local coding agent: **LM Studio → tools → your project files**. No cloud APIs.
+
+Project logo: [`magent.png`](magent.png) (transparent, trimmed). Regenerate from a flat backdrop source with `python scripts/trim_logo.py` (requires Pillow).
 
 Repository: [https://github.com/mmilde-tech/magent](https://github.com/mmilde-tech/magent)
 

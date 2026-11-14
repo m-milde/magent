@@ -18,6 +18,8 @@
 <meta name="description" content="mAgent setup: LM Studio, Python agent, workspace tools, sessions, and full-screen Textual UI — fully local coding assistant.">
 
 <title>mAgent — Setup Guide</title>
+<link rel="icon" href="magent.png" type="image/png">
+<meta property="og:image" content="magent.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
@@ -248,6 +250,40 @@
   .toc-toggle:hover { background: var(--panel-hover); border-color: var(--accent); }
 
   /* —— Hero —— */
+
+  .topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .topbar-logo {
+    display: block;
+    height: 26px;
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .hero-logo {
+    display: block;
+    margin: 0 auto 20px;
+    width: min(320px, 88vw);
+    height: auto;
+    border-radius: var(--radius);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
 
   header.hero {
     padding: 56px 24px 48px;
@@ -863,7 +899,10 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 
 <div class="topbar" role="banner">
-  <span class="topbar-title">mAgent</span>
+  <div class="topbar-brand">
+    <img src="magent.png" alt="" class="topbar-logo" width="112" height="30" decoding="async">
+    <span class="topbar-title">mAgent</span>
+  </div>
   <button type="button" class="toc-toggle" id="toc-toggle" aria-expanded="false" aria-controls="toc-panel">Sections</button>
 </div>
 
@@ -871,7 +910,8 @@
 
 <header class="hero">
 
-  <h1>mAgent</h1>
+  <img src="magent.png" alt="mAgent — local LM Studio coding agent" class="hero-logo" width="320" height="86" decoding="async">
+  <h1 class="sr-only">mAgent</h1>
 
   <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs. Works alongside your existing <strong>ComfyUI</strong> image pipeline.</p>
 
