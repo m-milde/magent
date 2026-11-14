@@ -14,7 +14,10 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from config import BUILTIN_WEB_SMOKE_CONTRAST, BUILTIN_WEB_SMOKE_SCREENSHOTS
 from tools.project_verify import VerifyGateReport
+from tools.web_smoke_styles import audit_page_contrast
+from tools.web_smoke_vision import smoke_screenshot_dir
 
 WEB_TOUCH_SUFFIXES = frozenset({".html", ".htm", ".css", ".js"})
 ENTRY_CANDIDATES = ("index.html", "Index.html")
@@ -74,11 +77,20 @@ def doctor_web_smoke_lines() -> list[str]:
         return [f"builtin web smoke: check failed — {e!s}"[:120]]
 
 
-def _run_checks(workspace: Path, port: int, entry_rel: str) -> list[str]:
+def _rel_smoke_path(workspace: Path, filename: str) -> str:
+    return (smoke_screenshot_dir(workspace) / filename).relative_to(workspace.resolve()).as_posix()
+
+
+def _run_checks(
+    workspace: Path, port: int, entry_rel: str, *, capture_screenshots: bool
+) -> tuple[list[str], list[str]]:
     from playwright.sync_api import sync_playwright
 
     js_errors: list[str] = []
+    failures: list[str] = []
+    artifacts: list[str] = []
     url = f"http://127.0.0.1:{port}/{entry_rel.replace(chr(92), '/')}"
+    shot_dir = smoke_screenshot_dir(workspace) if capture_screenshots else None
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -91,10 +103,18 @@ def _run_checks(workspace: Path, port: int, entry_rel: str) -> list[str]:
             resp = page.goto(url, wait_until="domcontentloaded", timeout=25_000)
             if resp is None or not resp.ok:
                 status = resp.status if resp else "no response"
-                return [f"GET {entry_rel} failed (HTTP {status})"]
+                return [f"GET {entry_rel} failed (HTTP {status})"], artifacts
             page.wait_for_timeout(150)
             if js_errors:
-                return [f"JavaScript error on load: {js_errors[0][:500]}"]
+                return [f"JavaScript error on load: {js_errors[0][:500]}"], artifacts
+
+            if shot_dir is not None:
+                light_path = shot_dir / "smoke-light.png"
+                page.screenshot(path=str(light_path), full_page=True)
+                artifacts.append(_rel_smoke_path(workspace, "smoke-light.png"))
+
+            if BUILTIN_WEB_SMOKE_CONTRAST:
+                failures.extend(audit_page_contrast(page, theme="light"))
 
             toggle = page.locator("#theme-toggle")
             if toggle.count() > 0 and toggle.first.is_visible():
@@ -105,16 +125,22 @@ def _run_checks(workspace: Path, port: int, entry_rel: str) -> list[str]:
                 if not body.evaluate("el => el.classList.contains('dark-mode')"):
                     return [
                         "#theme-toggle clicked but body has no dark-mode class — check js/scripts.js"
-                    ]
+                    ], artifacts
                 bg_after = body.evaluate("el => getComputedStyle(el).backgroundColor")
                 if bg_after == bg_before:
                     return [
                         "Theme toggle: body.dark-mode set but background did not change — "
                         "map dark-mode in CSS (e.g. body.dark-mode { background-color: ... })"
-                    ]
+                    ], artifacts
+                if shot_dir is not None:
+                    dark_path = shot_dir / "smoke-dark.png"
+                    page.screenshot(path=str(dark_path), full_page=True)
+                    artifacts.append(_rel_smoke_path(workspace, "smoke-dark.png"))
+                if BUILTIN_WEB_SMOKE_CONTRAST:
+                    failures.extend(audit_page_contrast(page, theme="dark"))
         finally:
             browser.close()
-    return []
+    return failures, artifacts
 
 
 def should_run_builtin_web_smoke(workspace: Path, touched_paths: set[str] | list[str]) -> bool:
@@ -157,7 +183,10 @@ def _execute_web_smoke(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        failures = _run_checks(ws, port, entry_rel)
+        failures, artifacts = _run_checks(
+            ws, port, entry_rel, capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS
+        )
+        report.artifacts = artifacts
     except Exception as e:
         msg = str(e)
         if skip_if_unavailable and "Executable doesn't exist" in msg:
@@ -219,11 +248,15 @@ def tool_run_web_smoke(workspace: Path, *, skip_if_unavailable: bool) -> dict[st
         out["failures"] = report.failures
     if report.skipped:
         out["skipped_reason"] = report.skipped[0].get("reason", "skipped")
+    if report.artifacts:
+        out["screenshots"] = list(report.artifacts)
     if report.passed and report.hooks_run:
         out["message"] = (
             "Built-in headless Chromium smoke passed (mAgent venv). "
-            "Checks page load, JS errors, and #theme-toggle + body.dark-mode + CSS background change if present."
+            "Checks load, JS, theme toggle, WCAG-style contrast (light+dark), screenshots."
         )
+        if report.artifacts:
+            out["message"] += f" Screenshots: {', '.join(report.artifacts)}"
     return out
 
 
@@ -245,6 +278,32 @@ def evaluate_builtin_web_smoke(
     return _execute_web_smoke(ws, entry_rel, skip_if_unavailable=skip_if_unavailable)
 
 
+def apply_vision_review_to_smoke_report(
+    report: VerifyGateReport,
+    vision: dict,
+    *,
+    title: str = "web smoke vision review",
+) -> None:
+    if vision.get("skipped"):
+        report.skipped.append(
+            {
+                "name": title,
+                "reason": vision.get("reason", "skipped")[:200],
+            }
+        )
+        return
+    if vision.get("passed"):
+        report.hooks_run.append(title)
+        return
+    report.passed = False
+    report.failures.append(
+        {
+            "name": title,
+            "error": vision.get("reason", "visual QA failed")[:2000],
+        }
+    )
+
+
 def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
     parts = [
         "Built-in browser smoke (mAgent Playwright) blocked finishing this turn.",
@@ -255,5 +314,8 @@ def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
         parts.append(f"• {item.get('name', 'web smoke')}")
         parts.append(f"  error: {item.get('error', '?')[:900]}")
         parts.append("")
+    for rel in report.artifacts:
+        parts.append(f"• Screenshot saved: {rel} — open in the workspace to compare.")
     parts.append("Run `/doctor` in mAgent to confirm Chromium is installed in the mAgent venv.")
+    parts.append("If vision review failed: fix CSS/theme contrast; re-run /smoke.")
     return "\n".join(parts)

@@ -1,0 +1,139 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+def chars_to_token_estimate(chars: int) -> int:
+    """Rough tokenizer stand-in for UI (English + code)."""
+    if chars <= 0:
+        return 0
+    return max(1, chars // 4)
+
+
+def format_token_count(n: int) -> str:
+    if n < 1000:
+        return str(n)
+    if n < 10_000:
+        return f"{n / 1000:.1f}k"
+    return f"{int(round(n / 1000))}k"
+
+
+@dataclass
+class StreamProgress:
+    prompt_tokens: int | None = None
+    prompt_est: int = 0
+    completion_tokens: int | None = None
+    completion_est: int = 0
+    total_tokens: int | None = None
+    output_chars: int = 0
+    elapsed_sec: float = 0.0
+    tokens_per_sec: float | None = None
+    first_token_sec: float | None = None
+
+    def completion_display(self) -> int:
+        if self.completion_tokens is not None:
+            return self.completion_tokens
+        return self.completion_est
+
+    def speed_display(self) -> float | None:
+        if self.tokens_per_sec is not None and self.tokens_per_sec > 0:
+            return self.tokens_per_sec
+        tok = self.completion_display()
+        if tok > 0 and self.elapsed_sec > 0.25:
+            return tok / self.elapsed_sec
+        return None
+
+
+def usage_fields(usage: Any) -> dict[str, int | None]:
+    if usage is None:
+        return {}
+    out: dict[str, int | None] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        val = getattr(usage, key, None)
+        if val is None and isinstance(usage, dict):
+            val = usage.get(key)
+        if isinstance(val, int):
+            out[key] = val
+    return out
+
+
+def apply_usage(progress: StreamProgress, usage: Any) -> None:
+    fields = usage_fields(usage)
+    if "prompt_tokens" in fields:
+        progress.prompt_tokens = fields["prompt_tokens"]
+    if "completion_tokens" in fields:
+        progress.completion_tokens = fields["completion_tokens"]
+    if "total_tokens" in fields:
+        progress.total_tokens = fields["total_tokens"]
+    if progress.completion_tokens and progress.elapsed_sec > 0:
+        progress.tokens_per_sec = progress.completion_tokens / progress.elapsed_sec
+
+
+@dataclass
+class SessionTokenTotals:
+    prompt_in: int = 0
+    completion_out: int = 0
+    llm_calls: int = 0
+    uses_estimates: bool = False
+
+    def add(self, progress: StreamProgress) -> None:
+        self.llm_calls += 1
+        pin = (
+            progress.prompt_tokens
+            if progress.prompt_tokens is not None
+            else progress.prompt_est
+        )
+        pout = progress.completion_display()
+        self.prompt_in += pin
+        self.completion_out += pout
+        if progress.prompt_tokens is None or progress.completion_tokens is None:
+            self.uses_estimates = True
+
+    def reset(self) -> None:
+        self.prompt_in = 0
+        self.completion_out = 0
+        self.llm_calls = 0
+        self.uses_estimates = False
+
+    def sidebar_markup(self) -> str:
+        """Rich markup lines for the Textual sidebar."""
+        tilde = "~" if self.uses_estimates else ""
+        if self.llm_calls == 0:
+            return "In 0 · Out 0\n[dim]no LM calls yet[/]"
+        total = self.prompt_in + self.completion_out
+        est = "\n[dim](~estimates — enable stream usage in LM Studio for exact)[/]" if self.uses_estimates else ""
+        return (
+            f"In {tilde}{format_token_count(self.prompt_in)} · "
+            f"Out {tilde}{format_token_count(self.completion_out)}\n"
+            f"Total {tilde}{format_token_count(total)} · {self.llm_calls} call"
+            f"{'' if self.llm_calls == 1 else 's'}"
+            f"{est}"
+        )
+
+
+def progress_status_suffix(progress: StreamProgress | None) -> str:
+    if progress is None:
+        return ""
+    parts: list[str] = []
+    if progress.elapsed_sec >= 0.5:
+        parts.append(f"{progress.elapsed_sec:.0f}s")
+    comp = progress.completion_display()
+    if comp > 0:
+        if progress.completion_tokens is not None:
+            parts.append(f"{format_token_count(comp)} out")
+        else:
+            parts.append(f"~{format_token_count(comp)} out")
+    spd = progress.speed_display()
+    if spd is not None:
+        prefix = "" if progress.completion_tokens is not None else "~"
+        parts.append(f"{prefix}{spd:.1f} tok/s")
+    ctx = progress.prompt_tokens if progress.prompt_tokens is not None else progress.prompt_est
+    if ctx and not parts:
+        parts.append(f"ctx ~{format_token_count(ctx)}")
+    return " · ".join(parts)

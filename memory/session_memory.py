@@ -32,6 +32,10 @@ class SessionRecord:
     title: str = ""
     messages: list[dict[str, Any]] = field(default_factory=list)
     modified_files: list[str] = field(default_factory=list)
+    token_prompt_in: int = 0
+    token_completion_out: int = 0
+    token_llm_calls: int = 0
+    token_uses_estimates: bool = False
 
     @staticmethod
     def new(workspace: Path, model_id: str, permission: PermissionMode) -> SessionRecord:

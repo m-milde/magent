@@ -27,6 +27,28 @@ $img.Save('DESTPATH', [System.Drawing.Imaging.ImageFormat]::Png)
 exit 0
 """
 
+# Bitmap via DataObject (some Snipping Tool / app copies use this, not ContainsImage()).
+_CLIPBOARD_PS_DATAOBJECT = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$obj = [System.Windows.Forms.Clipboard]::GetDataObject()
+if ($null -eq $obj) { exit 2 }
+$bmp = $null
+if ($obj.GetDataPresent([System.Windows.Forms.DataFormats]::Bitmap)) {
+    $bmp = $obj.GetData([System.Windows.Forms.DataFormats]::Bitmap)
+} elseif ($obj.GetDataPresent('PNG')) {
+    $ms = $obj.GetData('PNG')
+    if ($ms -is [byte[]]) {
+        [System.IO.File]::WriteAllBytes('DESTPATH', $ms)
+        exit 0
+    }
+}
+if ($null -eq $bmp) { exit 2 }
+$bmp.Save('DESTPATH', [System.Drawing.Imaging.ImageFormat]::Png)
+exit 0
+"""
+
 # Win11 / Snipping Tool sometimes exposes image only via WPF clipboard.
 _CLIPBOARD_PS_WPF = r"""
 $ErrorActionPreference = 'Stop'
@@ -48,7 +70,19 @@ def model_supports_vision(model_id: str, *, kind: str | None = None, capabilitie
     if capabilities and any("vision" in c.lower() or "image" in c.lower() for c in capabilities):
         return True
     low = model_id.lower()
-    return any(tag in low for tag in ("gemma", "llava", "vision", "vl-", "qwen2-vl", "qwen3"))
+    return any(
+        tag in low
+        for tag in (
+            "gemma",
+            "llava",
+            "vision",
+            "vl-",
+            "qwen2-vl",
+            "qwen2.5-vl",
+            "qwen3-vl",
+            "qwen-vl",
+        )
+    )
 
 
 def attachments_dir(workspace: Path) -> Path:
@@ -118,6 +152,8 @@ def save_clipboard_image_windows(workspace: Path) -> tuple[Path | None, str | No
     dest = attachments_dir(workspace) / f"clipboard_{uuid.uuid4().hex[:10]}.png"
 
     ok, err = _run_ps_clipboard(_CLIPBOARD_PS, dest)
+    if not ok and err == "no_image":
+        ok, err = _run_ps_clipboard(_CLIPBOARD_PS_DATAOBJECT, dest)
     if not ok and err == "no_image":
         ok, err = _run_ps_clipboard(_CLIPBOARD_PS_WPF, dest)
     if not ok and err in ("no_image", "save_failed"):

@@ -1,0 +1,47 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+import math
+import unittest
+
+from tools.web_smoke_styles import contrast_ratio, format_contrast_issues
+
+
+class ContrastTests(unittest.TestCase):
+    def test_high_contrast(self) -> None:
+        ratio = contrast_ratio("rgb(0, 0, 0)", "rgb(255, 255, 255)")
+        self.assertIsNotNone(ratio)
+        assert ratio is not None
+        self.assertGreater(ratio, 20)
+
+    def test_low_contrast_detected(self) -> None:
+        ratio = contrast_ratio("rgb(80, 80, 80)", "rgb(90, 90, 90)")
+        self.assertIsNotNone(ratio)
+        assert ratio is not None
+        self.assertLess(ratio, 2.0)
+
+    def test_format_issue(self) -> None:
+        lines = format_contrast_issues(
+            [
+                {
+                    "selector": ".card-text",
+                    "label": "card text",
+                    "ratio": 1.8,
+                    "min": 3.0,
+                    "fg": "rgb(80,80,80)",
+                    "bg": "rgb(90,90,90)",
+                }
+            ],
+            theme="dark",
+        )
+        self.assertEqual(1, len(lines))
+        self.assertIn("dark", lines[0])
+        self.assertIn("card text", lines[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

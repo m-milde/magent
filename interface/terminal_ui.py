@@ -152,8 +152,16 @@ class AgentUI:
     def llm_wait_end(self) -> None:
         pass
 
-    def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
-        self.status(f"[step {step}] {hint}")
+    def llm_live_preview(self, hint: str, step: int, model_id: str, *, progress=None) -> None:
+        from config import LLM_SHOW_STREAM_TOKENS
+        from core.llm_stream_stats import progress_status_suffix
+
+        extra = ""
+        if LLM_SHOW_STREAM_TOKENS and progress:
+            suffix = progress_status_suffix(progress)
+            if suffix:
+                extra = f" · {suffix}"
+        self.status(f"[step {step}]{extra} {hint}")
 
     def activity_note(self, message: str) -> None:
         self.status(message)
@@ -253,6 +261,9 @@ class AgentUI:
         except (EOFError, KeyboardInterrupt):
             return False
         return answer in ("y", "yes")
+
+    def confirm_full_shell(self, reason: str) -> bool:
+        return self.confirm_action(reason)
 
     def confirm_package_install(self, req: PackageInstallRequest, reason: str) -> bool:
         console.print()

@@ -28,14 +28,18 @@ from config import (
     LLM_STREAM_RESPONSE,
     BUILTIN_WEB_SMOKE_ENABLED,
     BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
+    BUILTIN_WEB_SMOKE_VISION_REVIEW,
+    BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
     VERIFY_GATE_ENABLED,
     VERIFY_GATE_MAX_RETRIES,
     VERIFY_GATE_SKIP_WITHOUT_FULL,
+    PROMPT_FOR_FULL_SHELL,
     WORK_CLAIM_GATE_ENABLED,
 )
 from core.llm_chat import complete_chat
 from core import lmstudio
-from core.context_manager import trim_context
+from core.context_manager import estimate_message_chars, trim_context
+from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import build_system_prompt_for_turn
 from core.turn_integrity import (
     collect_target_paths,
@@ -52,10 +56,17 @@ from memory.session_memory import SessionRecord
 from security.backups import BackupStore
 from security.confirm import tool_needs_confirmation
 from tools.builtin_web_smoke import (
+    apply_vision_review_to_smoke_report,
     builtin_web_smoke_nudge_message,
     evaluate_builtin_web_smoke,
 )
-from tools.project_verify import evaluate_verify_gate, verify_gate_nudge_message
+from tools.web_smoke_vision import review_smoke_screenshots
+from tools.project_verify import (
+    evaluate_verify_gate,
+    format_verify_full_access_prompt,
+    verify_gate_nudge_message,
+)
+from security.permissions import can_run_shell
 from tools.verification import (
     EDIT_TOUCH_TOOLS,
     evaluate_syntax_gate,
@@ -102,6 +113,20 @@ def assistant_promised_action_without_tools(text: str) -> bool:
     return bool(_PROMISED_ACTION.search(t))
 
 
+def empty_reply_should_auto_continue(
+    *,
+    iteration: int,
+    user_text: str,
+    ask_mode: bool,
+) -> bool:
+    """Local models sometimes return no tool_calls and no visible text after a tool step."""
+    if ask_mode:
+        return False
+    if iteration > 1:
+        return True
+    return user_fix_intent(user_text)
+
+
 @dataclass
 class AgentRunResult:
     finished: bool
@@ -122,6 +147,7 @@ class AgentSession:
     pending_images: list[Path] = field(default_factory=list)
     messages: list[dict[str, Any]] = field(default_factory=list)
     session_record: SessionRecord | None = None
+    token_totals: SessionTokenTotals = field(default_factory=SessionTokenTotals)
     backups: BackupStore = field(init=False)
     client: OpenAI = field(init=False)
     cancel_event: threading.Event = field(init=False)
@@ -131,6 +157,31 @@ class AgentSession:
         self.client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600)
         self.cancel_event = threading.Event()
         self.backups = BackupStore(self.workspace)
+        self._hydrate_token_totals()
+
+    def _hydrate_token_totals(self) -> None:
+        rec = self.session_record
+        if not rec:
+            return
+        self.token_totals = SessionTokenTotals(
+            prompt_in=rec.token_prompt_in,
+            completion_out=rec.token_completion_out,
+            llm_calls=rec.token_llm_calls,
+            uses_estimates=rec.token_uses_estimates,
+        )
+
+    def record_llm_usage(self, progress: StreamProgress) -> None:
+        self.token_totals.add(progress)
+        if self.session_record:
+            self.session_record.token_prompt_in = self.token_totals.prompt_in
+            self.session_record.token_completion_out = self.token_totals.completion_out
+            self.session_record.token_llm_calls = self.token_totals.llm_calls
+            self.session_record.token_uses_estimates = self.token_totals.uses_estimates
+
+    def _note_llm_usage(self, ui: AgentUI, progress: StreamProgress) -> None:
+        self.record_llm_usage(progress)
+        if hasattr(ui, "session_tokens_updated"):
+            ui.session_tokens_updated()
 
     def signal_cancel(self) -> None:
         """Abort in-flight LM Studio HTTP stream (server stops when client disconnects)."""
@@ -241,7 +292,8 @@ class AgentSession:
         try:
             for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
                 ui.iteration_start(iteration)
-                ui.llm_wait_start(iteration, self.model_id)
+                ctx_est = chars_to_token_estimate(estimate_message_chars(self.messages))
+                ui.llm_wait_start(iteration, self.model_id, context_tokens_est=ctx_est)
                 stop_heartbeat = threading.Event()
 
                 def _heartbeat(step: int = iteration) -> None:
@@ -257,17 +309,19 @@ class AgentSession:
                 try:
                     use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
 
-                    def _on_live(hint: str) -> None:
+                    def _on_live(hint: str, progress) -> None:
                         if hasattr(ui, "llm_live_preview"):
-                            ui.llm_live_preview(hint, iteration, self.model_id)
+                            ui.llm_live_preview(
+                                hint, iteration, self.model_id, progress=progress
+                            )
 
-                    message, llm_err = complete_chat(
+                    message, llm_err, llm_progress = complete_chat(
                         self.client,
                         model=self.model_id,
                         messages=self.messages,
                         tools=tools,
                         stream=use_stream,
-                        on_live=_on_live if use_stream else None,
+                        on_live=_on_live,
                         should_cancel=self.cancel_event.is_set,
                     )
                     if self.cancel_event.is_set():
@@ -281,14 +335,17 @@ class AgentSession:
                         ui.activity_note(
                             f"Streaming unavailable ({llm_err[:120]}) — using single response"
                         )
-                        message, llm_err = complete_chat(
+                        message, llm_err, llm_progress = complete_chat(
                             self.client,
                             model=self.model_id,
                             messages=self.messages,
                             tools=tools,
                             stream=False,
+                            on_live=_on_live,
                             should_cancel=self.cancel_event.is_set,
                         )
+                    if not llm_err and message is not None:
+                        self._note_llm_usage(ui, llm_progress)
                     if self.cancel_event.is_set() or llm_err == "Cancelled":
                         return AgentRunResult(
                             False,
@@ -302,8 +359,13 @@ class AgentSession:
                     stop_heartbeat.set()
                     ui.llm_wait_end()
 
-                assistant_content = strip_think_blocks(message.content or "")
+                raw_assistant = message.content or ""
+                assistant_content = strip_think_blocks(raw_assistant)
                 tool_calls = message.tool_calls or []
+                if raw_assistant.strip() and not assistant_content and not tool_calls:
+                    ui.activity_note(
+                        "Model reply was reasoning-only (no tools, no visible text)."
+                    )
 
                 assistant_msg: dict[str, Any] = {"role": "assistant", "content": message.content or ""}
                 if tool_calls:
@@ -349,6 +411,45 @@ class AgentSession:
                                 run_label += f" → {tool_path}"
                             ui.activity_note(f"{run_label}…")
                             result = execute_tool(name, args, ctx)
+                            if (
+                                name == "run_terminal"
+                                and PROMPT_FOR_FULL_SHELL
+                                and not result.get("success")
+                                and not can_run_shell(ctx.permission)
+                                and "FULL ACCESS" in str(result.get("error", ""))
+                                and hasattr(ui, "confirm_action")
+                            ):
+                                cmd = ""
+                                try:
+                                    cmd = str(json.loads(args).get("command", "") or "")
+                                except json.JSONDecodeError:
+                                    pass
+                                body = (
+                                    "SHELL COMMAND (needs FULL ACCESS)\n"
+                                    "────────────────────────────\n"
+                                    f"{cmd[:500]}\n\n"
+                                    "Allow to run once in your workspace?"
+                                )
+                                ui.activity_note("Shell blocked — waiting for your FULL approval…")
+                                if ui.confirm_action(body):
+                                    saved_perm = self.permission
+                                    self.permission = PermissionMode.FULL
+                                    self.refresh_system_prompt()
+                                    full_ctx = ToolContext(
+                                        workspace=self.workspace,
+                                        permission=PermissionMode.FULL,
+                                        backups=self.backups,
+                                        ask_only=self.ask_mode,
+                                    )
+                                    result = execute_tool(name, args, full_ctx)
+                                    self.permission = saved_perm
+                                    self.refresh_system_prompt()
+                                    ui.activity_note("Shell command finished (permission restored).")
+                                else:
+                                    result = {
+                                        "success": False,
+                                        "error": "Shell denied — FULL access not approved.",
+                                    }
                         if name in EDIT_TOUCH_TOOLS:
                             rel_path = None
                             try:
@@ -444,9 +545,34 @@ class AgentSession:
                         skip_if_unavailable=BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
                     )
                     if (
+                        web_smoke.passed
+                        and BUILTIN_WEB_SMOKE_VISION_REVIEW
+                        and web_smoke.artifacts
+                    ):
+                        ui.activity_note("Reviewing smoke screenshots (vision model)…")
+                        vision = review_smoke_screenshots(
+                            self.client,
+                            self.model_id,
+                            self.workspace,
+                            web_smoke.artifacts,
+                        )
+                        apply_vision_review_to_smoke_report(web_smoke, vision)
+                        if (
+                            vision.get("skipped")
+                            and not BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM
+                        ):
+                            web_smoke.passed = False
+                            web_smoke.failures.append(
+                                {
+                                    "name": "web smoke vision review",
+                                    "error": vision.get("reason", "vision required"),
+                                }
+                            )
+                    if (
                         web_smoke.hooks_run
                         or web_smoke.failures
                         or web_smoke.skipped
+                        or web_smoke.artifacts
                     ):
                         ui.verify_gate_summary(web_smoke)
                     if not web_smoke.passed:
@@ -478,12 +604,48 @@ class AgentSession:
                         )
 
                 if VERIFY_GATE_ENABLED and touched_paths:
+                    verify_perm = self.permission
+                    saved_perm = self.permission
+                    if (
+                        PROMPT_FOR_FULL_SHELL
+                        and not can_run_shell(self.permission)
+                    ):
+                        prompt_body = format_verify_full_access_prompt(
+                            self.workspace, touched_paths
+                        )
+                        confirm = getattr(ui, "confirm_full_shell", None) or getattr(
+                            ui, "confirm_action", None
+                        )
+                        if prompt_body and confirm:
+                            ui.status(
+                                "verify.yaml needs shell — Allow/Deny to run project hooks…"
+                            )
+                            ui.activity_note(
+                                "verify.yaml: click Allow or Deny in the dialog (center of screen)."
+                            )
+                            if confirm(prompt_body):
+                                verify_perm = PermissionMode.FULL
+                                self.permission = PermissionMode.FULL
+                                self.refresh_system_prompt()
+                                ui.activity_note(
+                                    "FULL approved — running verify.yaml hooks."
+                                )
+                            else:
+                                ui.activity_note(
+                                    "verify.yaml skipped — FULL not approved."
+                                )
                     verify_report = evaluate_verify_gate(
                         self.workspace,
                         touched_paths,
-                        permission=self.permission,
+                        permission=verify_perm,
                         skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
                     )
+                    if (
+                        verify_perm == PermissionMode.FULL
+                        and saved_perm != PermissionMode.FULL
+                    ):
+                        self.permission = saved_perm
+                        self.refresh_system_prompt()
                     if verify_report.config_path and (
                         verify_report.hooks_run
                         or verify_report.failures
@@ -588,6 +750,34 @@ class AgentSession:
                             error="Target file(s) still fail syntax on disk after retries.",
                         )
 
+                empty_no_tools = not tool_calls and not assistant_content.strip()
+                if (
+                    empty_no_tools
+                    and auto_continues < MAX_AUTO_CONTINUE
+                    and empty_reply_should_auto_continue(
+                        iteration=iteration,
+                        user_text=user_text,
+                        ask_mode=self.ask_mode,
+                    )
+                ):
+                    auto_continues += 1
+                    ui.status(
+                        "Model returned no tools and no usable text — continuing automatically…"
+                    )
+                    ui.activity_note("Auto-continue (empty model reply)")
+                    self.messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "Your last assistant message was empty (no tool calls). "
+                                "Continue the same user task now: call the tools you need "
+                                "(e.g. edit_file after read_file), or say clearly that you are done."
+                            ),
+                        }
+                    )
+                    self.messages = trim_context(self.messages)
+                    continue
+
                 if (
                     not self.ask_mode
                     and assistant_promised_action_without_tools(assistant_content)
@@ -612,6 +802,26 @@ class AgentSession:
                     )
                     self.messages = trim_context(self.messages)
                     continue
+
+                if (
+                    not self.ask_mode
+                    and not final_text.strip()
+                    and empty_reply_should_auto_continue(
+                        iteration=iteration,
+                        user_text=user_text,
+                        ask_mode=self.ask_mode,
+                    )
+                ):
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=(
+                            "Model stopped with an empty reply before finishing the task. "
+                            "Resend your instruction, try /clear if context is huge, or switch model."
+                        ),
+                    )
 
                 self.persist(last_user_preview=user_text)
                 return AgentRunResult(True, assistant_text=final_text, iterations=iteration)
@@ -673,31 +883,35 @@ class AgentSession:
         ui.begin_turn_activity()
         ui.activity_note("Plan mode — no tools, waiting for model…")
         try:
-            ui.llm_wait_start(1, self.model_id)
+            ctx_est = chars_to_token_estimate(estimate_message_chars(plan_messages))
+            ui.llm_wait_start(1, self.model_id, context_tokens_est=ctx_est)
             use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
 
-            def _plan_live(hint: str) -> None:
+            def _plan_live(hint: str, progress) -> None:
                 if hasattr(ui, "llm_live_preview"):
-                    ui.llm_live_preview(hint, 1, self.model_id)
+                    ui.llm_live_preview(hint, 1, self.model_id, progress=progress)
 
-            message, llm_err = complete_chat(
+            message, llm_err, llm_progress = complete_chat(
                 self.client,
                 model=self.model_id,
                 messages=plan_messages,
                 tools=None,
                 stream=use_stream,
-                on_live=_plan_live if use_stream else None,
+                on_live=_plan_live,
                 should_cancel=self.cancel_event.is_set,
             )
             if llm_err and use_stream:
-                message, llm_err = complete_chat(
+                message, llm_err, llm_progress = complete_chat(
                     self.client,
                     model=self.model_id,
                     messages=plan_messages,
                     tools=None,
                     stream=False,
+                    on_live=_plan_live,
                     should_cancel=self.cancel_event.is_set,
                 )
+            if not llm_err and message is not None:
+                self._note_llm_usage(ui, llm_progress)
             if self.cancel_event.is_set() or llm_err == "Cancelled":
                 return AgentRunResult(False, error="Turn cancelled.", iterations=1)
             if llm_err:

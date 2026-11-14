@@ -23,9 +23,17 @@ LLM_MAX_TOKENS = 8192
 LLM_TEMPERATURE = 0.3
 # Stream completions into the status bar + chat (falls back if LM Studio rejects stream+tools).
 LLM_STREAM_RESPONSE = True
+# Live output token estimate / LM Studio usage in the activity bar (Claude Code–style).
+LLM_SHOW_STREAM_TOKENS = True
+# Ask LM Studio for usage in the final stream chunk when supported.
+LLM_STREAM_INCLUDE_USAGE = True
 # How often to append a "still working" line while waiting (status bar updates every 4s).
 ACTIVITY_HEARTBEAT_LOG_SEC = 20
 MAX_AGENT_ITERATIONS = 30
+# Textual UI: max prompts waiting while a turn is in progress (0 = reject new prompts).
+MAX_QUEUED_PROMPTS = 3
+# When busy, show Interrupt vs Queue dialog (False = auto-queue like before).
+PROMPT_BUSY_CHOICE_DIALOG = True
 AUTO_ANALYZE_ON_START = True
 
 # Phase A: block turn completion until edited files pass validate_syntax (when a checker exists).
@@ -47,12 +55,22 @@ MAX_WORK_CLAIM_RETRIES = 4
 VERIFY_GATE_ENABLED = True
 VERIFY_GATE_MAX_RETRIES = 2
 # If True, skip hooks when permission is not FULL (gate still passes). If False, block until FULL.
-VERIFY_GATE_SKIP_WITHOUT_FULL = False
+VERIFY_GATE_SKIP_WITHOUT_FULL = True
+# If True, show Allow/Deny before verify.yaml (and blocked run_terminal) instead of only skipping.
+PROMPT_FOR_FULL_SHELL = True
 
 # Built-in headless browser smoke (Playwright in mAgent venv — nothing in user workspace).
 BUILTIN_WEB_SMOKE_ENABLED = True
 # If True and Chromium/Playwright missing, skip smoke instead of failing the turn.
 BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE = True
+# Save Playwright PNGs under workspace/.local-agent/smoke-captures/ after smoke (light + dark if toggle).
+BUILTIN_WEB_SMOKE_SCREENSHOTS = True
+# Ask the loaded model (must support vision) to judge screenshots; blocks "done" if it reports visual defects.
+BUILTIN_WEB_SMOKE_VISION_REVIEW = True
+# If current model is not a VLM, skip vision review instead of failing the turn.
+BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM = True
+# Programmatic contrast checks (getComputedStyle) in light + dark after toggle.
+BUILTIN_WEB_SMOKE_CONTRAST = True
 
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
 _TH = "think"

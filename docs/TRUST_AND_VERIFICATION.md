@@ -103,7 +103,8 @@ After each successful `write_file` / `edit_file`:
 |---------|---------|---------|
 | `VERIFY_GATE_ENABLED` | `True` | Run verify hooks when `verify.yaml` exists |
 | `VERIFY_GATE_MAX_RETRIES` | `2` | Auto re-prompts after hook failure |
-| `VERIFY_GATE_SKIP_WITHOUT_FULL` | `False` | If `False`, missing FULL blocks when verify.yaml exists |
+| `VERIFY_GATE_SKIP_WITHOUT_FULL` | `True` | If `False`, missing FULL blocks when verify.yaml exists |
+| `PROMPT_FOR_FULL_SHELL` | `True` | Allow/Deny dialog for verify.yaml (and blocked `run_terminal`) before skipping |
 
 **Commands:** `/doctor` (LM Studio + verify.yaml sanity), `/verify` (list hooks), `/verify run` (dry-run all hooks; use `/verify run index.html` to test matches).
 

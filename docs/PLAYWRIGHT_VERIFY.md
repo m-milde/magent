@@ -34,8 +34,13 @@ After syntax + web coherence gates, if any touched file is `.html` / `.css` / `.
 1. mAgent starts a tiny static server on a free localhost port.
 2. Chromium (headless) loads the page.
 3. Fails on HTTP error, JS `pageerror`, broken theme toggle (if `#theme-toggle` exists).
+3b. **Contrast audit** (`BUILTIN_WEB_SMOKE_CONTRAST`): `body`, `h1`, `#theme-toggle`, `.card`, `.card-text`, buttons — WCAG-style ratio in **light** and **dark** (after toggle).
+4. Saves PNG screenshots under **`.local-agent/smoke-captures/`** (`smoke-light.png`, `smoke-dark.png` after toggle).
+5. Optional **vision review**: if `BUILTIN_WEB_SMOKE_VISION_REVIEW` is on and the loaded LM Studio model supports images (e.g. Gemma 4 VLM), mAgent asks the model to judge contrast/colors and can block “done” if it reports obvious visual defects.
 
 No `package.json` or `node_modules` in the user project.
+
+**Note:** A text-only coder model (e.g. Qwen 3.5 9B) still runs smoke + saves screenshots but **skips** vision review unless you load a VLM in LM Studio (`/model`).
 
 ## Optional `verify.yaml`
 

@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from config import ACTIVITY_HEARTBEAT_LOG_SEC
+from config import ACTIVITY_HEARTBEAT_LOG_SEC, LLM_SHOW_STREAM_TOKENS, MAX_QUEUED_PROMPTS
+from core.llm_stream_stats import StreamProgress, format_token_count, progress_status_suffix
 from interface.chat_palette import (
     ACCENT,
     CMD,
@@ -41,6 +42,8 @@ class TextualAgentUI:
         self._last_live_hint = ""
         self._last_logged_hint = ""
         self._last_nudge_bucket = 0
+        self._context_tokens_est = 0
+        self._last_progress: StreamProgress | None = None
 
     def _call_ui(self, callback, *args, **kwargs) -> None:
         """Thread-safe UI update; no-op after Textual app has exited."""
@@ -77,24 +80,52 @@ class TextualAgentUI:
     def end_turn_activity(self) -> None:
         self._call_ui(self.app.finish_activity_log)
 
-    def llm_wait_start(self, step: int, model_id: str) -> None:
+    def session_tokens_updated(self) -> None:
+        self._call_ui(self.app._refresh_sidebar)
+
+    def llm_wait_start(
+        self, step: int, model_id: str, *, context_tokens_est: int = 0
+    ) -> None:
         self._llm_elapsed = 0
         self._last_heartbeat_log = 0
         self._last_live_hint = ""
         self._last_logged_hint = ""
         self._last_nudge_bucket = 0
+        self._last_progress = None
+        self._context_tokens_est = context_tokens_est
         short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
+        ctx = ""
+        if LLM_SHOW_STREAM_TOKENS and context_tokens_est > 0:
+            ctx = f" · [{FG_DIM}]ctx ~{format_token_count(context_tokens_est)}[/]"
         msg = (
-            f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]Waiting for model[/] · "
+            f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]Waiting for model[/]{ctx} · "
             f"[{FG_MUTED}]{escape(short)}[/]"
         )
         self._call_ui(self.app.set_activity_busy, True, msg)
-        self._activity_line(f"Step {step}: calling LM Studio ({short})")
+        ctx_note = (
+            f" · context ~{format_token_count(context_tokens_est)} tok (est.)"
+            if LLM_SHOW_STREAM_TOKENS and context_tokens_est
+            else ""
+        )
+        self._activity_line(f"Step {step}: calling LM Studio ({short}){ctx_note}")
 
-    def llm_live_preview(self, hint: str, step: int, model_id: str) -> None:
+    def llm_live_preview(
+        self,
+        hint: str,
+        step: int,
+        model_id: str,
+        *,
+        progress: StreamProgress | None = None,
+    ) -> None:
         short = hint if len(hint) <= 100 else hint[:99] + "…"
         self._last_live_hint = short
-        bar = f"[{ACCENT}]Step {step}[/] · [{FG_MUTED}]{escape(short)}[/]"
+        self._last_progress = progress
+        tok = ""
+        if LLM_SHOW_STREAM_TOKENS and progress:
+            suffix = progress_status_suffix(progress)
+            if suffix:
+                tok = f" · [{FG_DIM}]{escape(suffix)}[/]"
+        bar = f"[{ACCENT}]Step {step}[/]{tok} · [{FG_MUTED}]{escape(short)}[/]"
         self._call_ui(self.app.set_activity_busy, True, bar)
         if short == self._last_logged_hint:
             return
@@ -142,10 +173,22 @@ class TextualAgentUI:
         self._llm_elapsed = elapsed_sec
         hint = self._last_live_hint or "waiting for first tokens…"
         short = hint if len(hint) <= 80 else hint[:79] + "…"
-        bar = (
-            f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]{elapsed_sec}s[/] · "
-            f"[{FG_MUTED}]{escape(short)}[/]"
-        )
+        tok = ""
+        if LLM_SHOW_STREAM_TOKENS:
+            if self._last_progress:
+                suffix = progress_status_suffix(self._last_progress)
+                if suffix:
+                    tok = f" · [{FG_DIM}]{escape(suffix)}[/]"
+            elif self._context_tokens_est:
+                tok = (
+                    f" · [{FG_DIM}]{elapsed_sec}s · ctx ~"
+                    f"{format_token_count(self._context_tokens_est)}[/]"
+                )
+            else:
+                tok = f" · [{FG_DIM}]{elapsed_sec}s[/]"
+        else:
+            tok = f" · [{FG_DIM}]{elapsed_sec}s[/]"
+        bar = f"[{ACCENT}]Step {step}[/]{tok} · [{FG_MUTED}]{escape(short)}[/]"
         self._call_ui(self.app.set_activity_busy, True, bar)
         if elapsed_sec - self._last_heartbeat_log < ACTIVITY_HEARTBEAT_LOG_SEC:
             return
@@ -155,6 +198,23 @@ class TextualAgentUI:
             self._activity_line(nudge)
 
     def llm_wait_end(self) -> None:
+        if LLM_SHOW_STREAM_TOKENS and self._last_progress:
+            p = self._last_progress
+            out = p.completion_display()
+            spd = p.speed_display()
+            parts = []
+            if out:
+                label = f"{out} tok" if p.completion_tokens is not None else f"~{out} tok"
+                parts.append(label)
+            if p.elapsed_sec:
+                parts.append(f"{p.elapsed_sec:.1f}s")
+            if spd is not None:
+                approx = "" if p.completion_tokens is not None else "~"
+                parts.append(f"{approx}{spd:.1f} tok/s")
+            if p.first_token_sec is not None:
+                parts.append(f"TTFT {p.first_token_sec:.1f}s")
+            if parts:
+                self._activity_line("LM Studio — " + " · ".join(parts))
         if self._last_live_hint:
             self._activity_line(f"Model done — last: {self._last_live_hint}")
         else:
@@ -225,6 +285,10 @@ class TextualAgentUI:
 
     def confirm_action(self, reason: str) -> bool:
         return self.app.ask_confirm("Confirm", reason)
+
+    def confirm_full_shell(self, reason: str) -> bool:
+        self._write(f"\n[{ACCENT}]Waiting for your choice[/] [{FG_DIM}](Allow / Deny dialog)[/]\n")
+        return self.app.ask_confirm("FULL access", reason)
 
     def confirm_package_install(self, req: PackageInstallRequest, reason: str) -> bool:
         body = reason or format_package_install_prompt(req)
@@ -300,6 +364,6 @@ class TextualAgentUI:
             f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/memory[/]  "
             f"[{c}]/project[/]  [{c}]/project analyze[/]\n"
             f"[{c}]/exit[/]\n\n"
-            f"[{d}]PLAN = outline; ASK = read-only tools; ACT = edit. Images: /attach path or clipboard (VLM). "
-            f"Ctrl+Shift+A copy output · F1 help[/]\n"
+            f"[{d}]While busy: choose Run now (interrupt) or Queue (up to {MAX_QUEUED_PROMPTS}); Esc stops task. "
+            f"F2 screenshot · F1 help[/]\n"
         )

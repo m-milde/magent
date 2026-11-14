@@ -19,7 +19,7 @@ from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, RichLog, Select, Static, TextArea
 
-from config import PermissionMode
+from config import LLM_SHOW_STREAM_TOKENS, MAX_QUEUED_PROMPTS, PROMPT_BUSY_CHOICE_DIALOG, PermissionMode
 from core.execution_loop import AgentSession
 from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
 from interface.commands import CommandResult, handle_slash_command
@@ -83,7 +83,7 @@ class PromptTextArea(TextArea):
 
     async def _on_key(self, event: events.Key) -> None:
         key = event.key
-        if key == "ctrl+shift+v":
+        if key in ("ctrl+shift+v", "shift+ctrl+v", "f2", "ctrl+alt+v"):
             event.stop()
             event.prevent_default()
             app = self.app
@@ -102,6 +102,61 @@ class PromptTextArea(TextArea):
             self._replace_via_keyboard("\n", start, end)
             return
         await super()._on_key(event)
+
+
+class BusyPromptScreen(ModalScreen[str]):
+    """User choice when submitting while a turn is in progress."""
+
+    CSS = """
+    BusyPromptScreen {
+        align: center middle;
+        background: rgba(0,0,0,0.6);
+    }
+    #busy-prompt-dialog {
+        width: 90%;
+        max-width: 88;
+        max-height: 75%;
+        border: none;
+        background: #27272a;
+        padding: 1 2;
+    }
+    #busy-prompt-preview {
+        height: auto;
+        max-height: 12;
+        overflow-y: auto;
+        margin: 1 0;
+        color: #e4e4e7;
+    }
+    #busy-prompt-buttons {
+        height: 3;
+        align: center middle;
+    }
+    """
+
+    def __init__(self, preview: str, *, queue_enabled: bool) -> None:
+        super().__init__()
+        self._preview = preview
+        self._queue_enabled = queue_enabled
+
+    def compose(self) -> ComposeResult:
+        with Container(id="busy-prompt-dialog"):
+            yield Static("[bold]mAgent is working[/]", id="busy-prompt-title")
+            yield Static(
+                "Run this prompt now (stops the current task) or add it to the queue?",
+                id="busy-prompt-hint",
+            )
+            yield Static(self._preview, id="busy-prompt-preview", markup=False)
+            with Horizontal(id="busy-prompt-buttons"):
+                yield Button("Run now", variant="warning", id="interrupt")
+                if self._queue_enabled:
+                    yield Button("Add to queue", variant="primary", id="queue")
+                yield Button("Cancel", variant="default", id="cancel")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        bid = event.button.id or "cancel"
+        if bid not in ("interrupt", "queue", "cancel"):
+            bid = "cancel"
+        self.dismiss(bid)
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -250,7 +305,9 @@ class MAgentApp(App[None]):
         Binding("escape", "cancel_run", "Stop current task", show=False),
         Binding("ctrl+l", "clear_log", "Clear log"),
         Binding("f1", "show_help", "Help"),
-        Binding("ctrl+shift+v", "attach_clipboard", "Paste screenshot", show=True, priority=True),
+        Binding("ctrl+shift+v", "attach_clipboard", "Attach screenshot", show=True),
+        Binding("f2", "attach_clipboard", "Attach screenshot", show=True),
+        Binding("ctrl+alt+v", "attach_clipboard", "Attach screenshot", show=False),
         Binding("ctrl+shift+a", "copy_all_output", "Copy all output", show=True),
     ]
 
@@ -276,6 +333,9 @@ class MAgentApp(App[None]):
         self._confirm_result = False
         self._chat_plain = ""
         self._mode_select_guard = False
+        self._agent_busy = False
+        self._prompt_queue: list[dict] = []
+        self._pending_interrupt: dict | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -302,7 +362,7 @@ class MAgentApp(App[None]):
                         highlight_cursor_line=False,
                         theme="css",
                         tab_behavior="focus",
-                        placeholder="Task… Win+Shift+S then Ctrl+Shift+V for screenshot · Enter send",
+                        placeholder="Task… Screenshot: Win+Shift+S → Copy, then F2 or /attach (not Ctrl+V) · Enter send",
                     )
                     yield Select(
                         MODE_SELECT_OPTIONS,
@@ -364,6 +424,8 @@ class MAgentApp(App[None]):
         n_img = len(self.session.pending_images)
         if n_img:
             body += f"[bold]Attachments[/]\n{n_img} image(s) for next send\n\n"
+        if LLM_SHOW_STREAM_TOKENS:
+            body += f"[bold]Tokens (session)[/]\n{self.session.token_totals.sidebar_markup()}\n\n"
         body += f"[bold]Session[/]\n{sid}\n"
         self.query_one("#status-sidebar", Static).update(body)
 
@@ -375,35 +437,52 @@ class MAgentApp(App[None]):
         self.query_one("#activity-status", Static).update(status)
 
     def begin_turn_status(self) -> None:
-        self.set_activity_busy(True, f"[{ACCENT}]Working…[/]")
+        self._agent_busy = True
+        q = len(self._prompt_queue)
+        hint = f" · {q} queued" if q else ""
+        self.set_activity_busy(True, f"[{ACCENT}]Working…[/][{FG_DIM}]{hint}[/]")
 
     def append_activity_log(self, markup: str) -> None:
         """Progress lines go into the main chat log (no separate activity pane)."""
         self.write_log(markup + "\n")
 
     def finish_activity_log(self) -> None:
-        self.set_activity_busy(False, "[dim]Idle — ready for next prompt[/]")
+        self._agent_busy = False
+        q = len(self._prompt_queue)
+        idle = "Idle — ready for next prompt" if not q else f"Idle — {q} prompt(s) queued"
+        self.set_activity_busy(False, f"[dim]{idle}[/]")
 
     def action_attach_clipboard(self) -> None:
-        """Grab Windows clipboard image (after Win+Shift+S) — terminals cannot paste images with Ctrl+V."""
+        """Grab Windows clipboard image (after Win+Shift+S) — not plain Ctrl+V into the prompt."""
+        from core.vision import save_clipboard_image_windows
+
         before = len(self.session.pending_images)
-        handle_slash_command("/attach clipboard", session=self.session, ui=self._ui)
+        path, err = save_clipboard_image_windows(self.session.workspace)
+        if path and not err:
+            self.session.pending_images.append(path)
+            name = path.name
+            self._refresh_sidebar()
+            marker = f"[screenshot {name}] "
+            try:
+                prompt = self.query_one("#prompt-input", PromptTextArea)
+                if marker.strip() not in prompt.text and name not in prompt.text:
+                    prompt.insert(marker, prompt.cursor_location)
+            except Exception:
+                pass
+            self.write_log(
+                f"\n[{SUCCESS}]Screenshot attached[/] [{FG_DIM}]{name} — sent with your next Enter "
+                f"(sidebar: Attachments). Vision needs Gemma 4 / VLM in LM Studio.[/]\n"
+            )
+            self.notify(f"Attached {name} — press Enter with your prompt.", title="Screenshot", timeout=5)
+            return
+
         self._refresh_sidebar()
-        after = len(self.session.pending_images)
-        if after > before:
-            name = self.session.pending_images[-1].name
-            self.notify(
-                f"Attached {name} — will send with your next message.",
-                title="Screenshot",
-                timeout=4,
-            )
-        else:
-            self.notify(
-                "No image on clipboard. Win+Shift+S → copy the snip, then try again.",
-                title="Screenshot",
-                severity="warning",
-                timeout=6,
-            )
+        hint = (
+            err
+            or "Clipboard has no image — Win+Shift+S, click Copy (✓), then F2 or type /attach."
+        )
+        self.write_log(f"\n[{ERROR}]Screenshot attach failed[/] [{FG_MUTED}]{hint}[/]\n")
+        self.notify(hint[:200], title="Screenshot", severity="warning", timeout=8)
 
     def _present_confirm(self, title: str, body: str) -> None:
         def _done(value: bool | None) -> None:
@@ -453,6 +532,97 @@ class MAgentApp(App[None]):
         self.session.persist()
         self.exit()
 
+    def _enqueue_prompt(self, line: str, *, images: list[Path]) -> bool:
+        if MAX_QUEUED_PROMPTS <= 0:
+            return False
+        if len(self._prompt_queue) >= MAX_QUEUED_PROMPTS:
+            return False
+        self._prompt_queue.append({"line": line, "images": images})
+        return True
+
+    def _drain_prompt_queue(self) -> None:
+        if self._agent_busy:
+            return
+        if self._pending_interrupt:
+            item = self._pending_interrupt
+            self._pending_interrupt = None
+            line = str(item.get("line", "")).strip()
+            images = list(item.get("images") or [])
+            if line:
+                self.write_log(
+                    f"\n[{WARN}]Starting new prompt[/] [{FG_DIM}](interrupted previous task)[/]\n"
+                )
+                self._run_line(line, queued_images=images)
+            return
+        if not self._prompt_queue:
+            return
+        item = self._prompt_queue.pop(0)
+        line = str(item.get("line", "")).strip()
+        if not line:
+            self._drain_prompt_queue()
+            return
+        images = list(item.get("images") or [])
+        self.write_log(
+            f"\n[{ACCENT}]Running queued prompt[/] [{FG_DIM}]({len(self._prompt_queue)} still waiting)[/]\n"
+        )
+        self._run_line(line, queued_images=images)
+
+    def _handle_busy_prompt(self, line: str, snap_images: list[Path], text_area: PromptTextArea) -> None:
+        if not PROMPT_BUSY_CHOICE_DIALOG:
+            self._queue_busy_prompt(line, snap_images, text_area)
+            return
+
+        preview = line if len(line) <= 400 else line[:397] + "…"
+        queue_ok = MAX_QUEUED_PROMPTS > 0 and len(self._prompt_queue) < MAX_QUEUED_PROMPTS
+
+        def _done(choice: str | None) -> None:
+            if choice == "interrupt":
+                self._interrupt_for_prompt(line, snap_images)
+            elif choice == "queue":
+                self._queue_busy_prompt(line, snap_images, text_area)
+            else:
+                text_area.text = line
+                if snap_images:
+                    self.session.pending_images.extend(snap_images)
+                    self._refresh_chrome()
+
+        self.push_screen(BusyPromptScreen(preview, queue_enabled=queue_ok), _done)
+
+    def _interrupt_for_prompt(self, line: str, snap_images: list[Path]) -> None:
+        self._pending_interrupt = {"line": line, "images": snap_images}
+        self.session.signal_cancel()
+        cancelled = self.workers.cancel_group(self, "agent")
+        self.write_log(
+            f"\n[{WARN}]Interrupting current task[/] [{FG_DIM}]— your new prompt runs next.[/]\n"
+        )
+        if not cancelled:
+            self.notify(
+                "Stopping… your prompt runs when the current step ends.",
+                title="Interrupt",
+                timeout=5,
+            )
+
+    def _queue_busy_prompt(
+        self, line: str, snap_images: list[Path], text_area: PromptTextArea
+    ) -> None:
+        if self._enqueue_prompt(line, images=snap_images):
+            n = len(self._prompt_queue)
+            extra = " (with image)" if snap_images else ""
+            self.write_log(
+                f"\n[{WARN}]Queued[/] [{FG_DIM}]{line[:120]}{'…' if len(line) > 120 else ''}"
+                f"{extra} — position {n}/{MAX_QUEUED_PROMPTS}.[/]\n"
+            )
+            self.notify(f"Queued ({n})", title="mAgent busy", timeout=4)
+            self._refresh_chrome()
+            return
+        self.write_log(
+            f"\n[{ERROR}]Queue full[/] [{FG_DIM}]— use Run now to interrupt, or Esc.[/]\n"
+        )
+        text_area.text = line
+        if snap_images:
+            self.session.pending_images.extend(snap_images)
+            self._refresh_chrome()
+
     def on_prompt_text_area_submitted(self, event: PromptTextArea.Submitted) -> None:
         if event.text_area.id != "prompt-input":
             return
@@ -463,6 +633,13 @@ class MAgentApp(App[None]):
         if line.lower() in ("/exit", "/quit"):
             self.action_quit()
             return
+
+        if self._agent_busy:
+            snap_images = list(self.session.pending_images)
+            self.session.pending_images.clear()
+            self._handle_busy_prompt(line, snap_images, event.text_area)
+            return
+
         self._run_line(line)
 
     def action_cancel_run(self) -> None:
@@ -480,7 +657,7 @@ class MAgentApp(App[None]):
             )
 
     @work(thread=True, exclusive=True, group="agent")
-    def _run_line(self, line: str) -> None:
+    def _run_line(self, line: str, queued_images: list[Path] | None = None) -> None:
         ui = self._ui
         if line.startswith("/"):
             result: CommandResult = handle_slash_command(line, session=self.session, ui=ui)
@@ -497,13 +674,19 @@ class MAgentApp(App[None]):
                     "/ask",
                     "/act",
                     "/attach",
+                    "/resume",
+                    "/new",
                 )
             ):
                 self.call_from_thread(self._sync_sidebar_from_session)
+            self.call_from_thread(self._drain_prompt_queue)
             return
 
-        images = list(self.session.pending_images)
-        self.session.pending_images.clear()
+        if queued_images is not None:
+            images = list(queued_images)
+        else:
+            images = list(self.session.pending_images)
+            self.session.pending_images.clear()
         if images:
             self.call_from_thread(self._sync_sidebar_from_session)
         ui.user_input_echo(line)
@@ -512,8 +695,11 @@ class MAgentApp(App[None]):
         if run.error:
             ui.error(run.error)
         elif run.finished and not run.assistant_text:
-            ui.status("Done (no text response).")
+            ui.status(
+                "Done (no visible text from model — it may have stopped early; resend or check LM Studio)."
+            )
         self.call_from_thread(self._sync_sidebar_from_session)
+        self.call_from_thread(self._drain_prompt_queue)
 
     def _sync_sidebar_from_session(self) -> None:
         self.model_id = self.session.model_id

@@ -165,8 +165,11 @@ def tool_edit_file(
         count = 1
     if updated == text_n:
         return _err(
-            "edit_file made no change (new_string equals old_string).",
+            "edit_file made no change (new_string equals old_string). "
+            "The file already matches new_string — read_file to confirm, then change a different "
+            "span or run run_web_smoke/validate_syntax instead of repeating this edit.",
             path=path,
+            no_op=True,
         )
     try:
         target.write_text(updated, encoding="utf-8", newline="\n")

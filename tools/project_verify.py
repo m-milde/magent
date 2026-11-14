@@ -31,6 +31,7 @@ class VerifyGateReport:
     hooks_run: list[str] = field(default_factory=list)
     failures: list[dict] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
+    artifacts: list[str] = field(default_factory=list)
     passed: bool = True
 
     def activity_lines(self) -> list[str]:
@@ -45,9 +46,15 @@ class VerifyGateReport:
             lines.append(f"FAIL {item.get('name', item.get('command', '?'))}: {str(item.get('error', ''))[:100]}")
         for item in self.skipped:
             lines.append(f"SKIP {item.get('name', '?')}: {item.get('reason', '')[:80]}")
+        for rel in self.artifacts:
+            lines.append(f"SHOT {rel}")
         if self.passed and not self.failures:
-            if self.skipped and not self.hooks_run:
-                lines.append("Verify: skipped (no FULL access or no matching hooks)")
+            if self.title:
+                lines.append(f"Verify: {self.title} passed")
+            elif self.skipped and not self.hooks_run:
+                lines.append(
+                    "Verify: verify.yaml skipped (Deny or EDIT — use Allow on prompt or /permissions full)"
+                )
             elif self.hooks_run:
                 lines.append("Verify: all project hooks passed")
             else:
@@ -137,6 +144,9 @@ def evaluate_verify_gate(
         )
     if not hooks:
         return VerifyGateReport(config_path=cfg, passed=True)
+    to_run = hooks_for_edit(hooks, touched)
+    if not to_run:
+        return VerifyGateReport(config_path=cfg, passed=True)
     if not can_run_shell(permission):
         if skip_without_full:
             return VerifyGateReport(
@@ -145,7 +155,9 @@ def evaluate_verify_gate(
                 skipped=[
                     {
                         "name": "all hooks",
-                        "reason": "FULL ACCESS required (/permissions) to run verify.yaml commands",
+                        "reason": (
+                            "FULL ACCESS required — click Allow on the verify prompt, or /permissions full"
+                        ),
                     }
                 ],
             )
@@ -159,11 +171,7 @@ def evaluate_verify_gate(
                 }
             ],
         )
-    to_run = hooks_for_edit(hooks, touched)
     report = VerifyGateReport(config_path=cfg)
-    if not to_run:
-        report.passed = True
-        return report
     for hook in to_run:
         label = hook.name or hook.command[:48]
         result = tool_run_terminal(
@@ -188,6 +196,40 @@ def evaluate_verify_gate(
         )
     report.passed = not report.failures
     return report
+
+
+def format_verify_full_access_prompt(
+    workspace: Path, touched_paths: set[str] | list[str]
+) -> str | None:
+    """Human-readable prompt when verify.yaml hooks need FULL for this edit."""
+    cfg = verify_config_path(workspace)
+    if not cfg.is_file():
+        return None
+    hooks, err = load_verify_hooks(workspace)
+    if err or not hooks:
+        return None
+    to_run = hooks_for_edit(hooks, [p.replace("\\", "/") for p in touched_paths])
+    if not to_run:
+        return None
+    lines = [
+        "PROJECT VERIFY (verify.yaml)",
+        "────────────────────────────",
+        "These hooks run PowerShell in your workspace and need FULL ACCESS.",
+        "Allow = run hooks now (permission restored to previous after). Deny = skip hooks.",
+        "",
+        f"Config: {cfg}",
+        "Hooks for this edit:",
+    ]
+    for hook in to_run:
+        name = hook.name or "(unnamed)"
+        cmd = hook.command.replace("\n", " ").strip()
+        if len(cmd) > 220:
+            cmd = cmd[:217] + "…"
+        lines.append(f"  • {name}")
+        lines.append(f"    $ {cmd}")
+    lines.append("")
+    lines.append("Only Allow if you trust this project and these commands.")
+    return "\n".join(lines)
 
 
 def verify_gate_nudge_message(report: VerifyGateReport) -> str:

@@ -17,10 +17,20 @@ from openai.types.chat.chat_completion_message_tool_call import (
     Function,
 )
 
-from config import LLM_MAX_TOKENS, LLM_TEMPERATURE
+from config import (
+    LLM_MAX_TOKENS,
+    LLM_STREAM_INCLUDE_USAGE,
+    LLM_TEMPERATURE,
+)
+from core.context_manager import estimate_message_chars
+from core.llm_stream_stats import (
+    StreamProgress,
+    apply_usage,
+    chars_to_token_estimate,
+)
 from core.text_sanitize import inside_think_block, strip_think_blocks
 
-LiveHook = Callable[[str], None] | None
+LiveHook = Callable[[str, StreamProgress], None] | None
 
 
 def live_preview_text(buffer: str, *, max_chars: int = 120) -> str:
@@ -80,9 +90,9 @@ def complete_chat(
     stream: bool,
     on_live: LiveHook = None,
     should_cancel: CancelCheck = None,
-) -> tuple[ChatCompletionMessage | None, str | None]:
+) -> tuple[ChatCompletionMessage | None, str | None, StreamProgress]:
     """
-    Returns (message, error). message matches non-streaming shape.
+    Returns (message, error, progress). message matches non-streaming shape.
     on_live receives periodic preview strings during streaming.
     """
     kwargs: dict[str, Any] = {
@@ -96,22 +106,49 @@ def complete_chat(
         kwargs["tool_choice"] = "auto"
 
     if should_cancel and should_cancel():
-        return None, "Cancelled"
+        return None, "Cancelled", progress
+
+    prompt_est = chars_to_token_estimate(estimate_message_chars(messages))
+    progress = StreamProgress(prompt_est=prompt_est)
+
+    def _emit(hint: str) -> None:
+        if on_live:
+            on_live(hint, progress)
 
     if not stream:
+        started = time.monotonic()
         try:
             response = client.chat.completions.create(**kwargs)
         except Exception as e:
-            return None, str(e)
+            return None, str(e), progress
         if should_cancel and should_cancel():
-            return None, "Cancelled"
-        return response.choices[0].message, None
+            return None, "Cancelled", progress
+        progress.elapsed_sec = time.monotonic() - started
+        apply_usage(progress, getattr(response, "usage", None))
+        msg = response.choices[0].message
+        raw = msg.content or ""
+        progress.output_chars = len(raw)
+        if progress.completion_tokens is None:
+            progress.completion_est = chars_to_token_estimate(len(raw))
+        hint = live_preview_text(raw) or "Complete"
+        _emit(hint)
+        return msg, None, progress
 
     kwargs["stream"] = True
+    if LLM_STREAM_INCLUDE_USAGE:
+        kwargs["stream_options"] = {"include_usage": True}
     try:
         stream_resp = client.chat.completions.create(**kwargs)
     except Exception as e:
-        return None, str(e)
+        err = str(e)
+        if LLM_STREAM_INCLUDE_USAGE and "stream_options" in err.lower():
+            kwargs.pop("stream_options", None)
+            try:
+                stream_resp = client.chat.completions.create(**kwargs)
+            except Exception as e2:
+                return None, str(e2), progress
+        else:
+            return None, err, progress
 
     def _close_stream() -> None:
         close = getattr(stream_resp, "close", None)
@@ -126,39 +163,65 @@ def complete_chat(
     last_tool_hint = ""
     last_live_at = 0.0
     cancelled = False
+    stream_started = time.monotonic()
+    tool_arg_chars = 0
     try:
         for chunk in stream_resp:
             if should_cancel and should_cancel():
                 cancelled = True
                 break
+            progress.elapsed_sec = time.monotonic() - stream_started
+            apply_usage(progress, getattr(chunk, "usage", None))
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
             if delta.content:
+                if progress.first_token_sec is None:
+                    progress.first_token_sec = progress.elapsed_sec
                 content_buf += delta.content
+                progress.output_chars = len(content_buf) + tool_arg_chars
+                progress.completion_est = chars_to_token_estimate(progress.output_chars)
                 if on_live:
                     now = time.monotonic()
                     if now - last_live_at >= 0.25:
                         last_live_at = now
                         hint = live_preview_text(content_buf)
                         if hint:
-                            on_live(hint)
+                            _emit(hint)
             if delta.tool_calls:
+                for tc in delta.tool_calls or []:
+                    if tc.function and tc.function.arguments:
+                        tool_arg_chars += len(tc.function.arguments)
+                progress.output_chars = len(content_buf) + tool_arg_chars
+                progress.completion_est = chars_to_token_estimate(progress.output_chars)
                 _merge_tool_deltas(tool_acc, delta.tool_calls)
                 names = _tool_names_from_acc(tool_acc)
                 joined = ",".join(names)
                 if names and joined != last_tool_hint:
                     last_tool_hint = joined
                     if on_live:
-                        on_live(f"Preparing tool(s): {', '.join(names)}")
+                        _emit(f"Preparing tool(s): {', '.join(names)}")
     except Exception as e:
         _close_stream()
-        return None, str(e)
+        return None, str(e), progress
     finally:
         _close_stream()
 
     if cancelled:
-        return None, "Cancelled"
+        return None, "Cancelled", progress
+
+    progress.elapsed_sec = time.monotonic() - stream_started
+    if progress.completion_tokens is None and progress.output_chars:
+        progress.completion_est = chars_to_token_estimate(progress.output_chars)
+    if progress.completion_tokens and progress.elapsed_sec > 0:
+        progress.tokens_per_sec = progress.completion_tokens / progress.elapsed_sec
+    if on_live:
+        hint = live_preview_text(content_buf) or (
+            f"Preparing tool(s): {', '.join(_tool_names_from_acc(tool_acc))}"
+            if tool_acc
+            else "Complete"
+        )
+        _emit(hint)
 
     tool_calls: list[ChatCompletionMessageToolCall] | None = None
     if tool_acc:
@@ -182,4 +245,4 @@ def complete_chat(
         content=content_buf or None,
         tool_calls=tool_calls,
     )
-    return message, None
+    return message, None, progress

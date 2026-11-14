@@ -65,6 +65,7 @@ def handle_slash_command(
         session.persist()
         rec = SessionRecord.new(session.workspace, session.model_id, session.permission)
         session.session_record = rec
+        session.token_totals.reset()
         session.messages = []
         session.backups = BackupStore(session.workspace)
         _rebuild_messages(session)
@@ -92,6 +93,7 @@ def handle_slash_command(
         session.model_id = rec.model_id
         session.permission = PermissionMode(rec.permission)
         session.messages = rec.messages or []
+        session._hydrate_token_totals()
         _rebuild_messages(session)
         ui.status(f"Resumed session {rec.id} — verify workspace state before destructive work.")
         return CommandResult(True)

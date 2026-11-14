@@ -63,6 +63,7 @@ Rules:
 - When finished, say so explicitly (done / complete) and summarize changes; do not imply more actions are coming.
 - Never show fixed code or diffs only in chat — every file change must use edit_file or write_file in the same turn. Pasting a diff is not an edit.
 - If edit_file returns success:false or old_string not found, read_file again and match the file exactly before retrying.
+- If edit_file says new_string equals old_string (no_op), the content is already on disk — do not repeat the same edit; read_file, validate_syntax, or run_web_smoke to verify.
 - Use tools to inspect and change the project; do not invent file contents you have not read.
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
@@ -77,7 +78,7 @@ Rules:
 - Browser smoke: call run_web_smoke (mAgent venv Playwright). Never npm install playwright or npx playwright in the user project.
 - After HTML/CSS/JS edits, an automatic end-of-turn smoke gate runs too; fix failures before saying done.
 - Theme toggle bugs: smoke fails if #theme-toggle adds body.dark-mode but CSS does not change background-color — fix css/styles.css, then run_web_smoke again.
-- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission. `/doctor` checks LM Studio and Chromium.
+- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission (mAgent prompts Allow/Deny when configured). `/doctor` checks LM Studio and Chromium.
 - When editing code (CSS/HTML/JS/TSX/py/json), proactively fix pre-existing syntax errors you encounter even if the user did not mention them.
 - TypeScript/React: project tsc may report errors outside the file you edited — fix or explain blockers before finishing.
 - Use run_terminal for builds/tests in FULL mode.
