@@ -165,7 +165,7 @@ class TextualAgentUI:
                 f"{hint[:70]}{'…' if len(hint) > 70 else ''}"
             )
         return (
-            f"Long run {elapsed_sec}s on step {step} — Ctrl+C to stop, "
+            f"Long run {elapsed_sec}s on step {step} — Esc to stop, "
             "/clear trims context if needed"
         )
 
@@ -364,6 +364,7 @@ class TextualAgentUI:
             f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/memory[/]  "
             f"[{c}]/project[/]  [{c}]/project analyze[/]\n"
             f"[{c}]/exit[/]\n\n"
-            f"[{d}]While busy: choose Run now (interrupt) or Queue (up to {MAX_QUEUED_PROMPTS}); Esc stops task. "
+            f"[{d}]Copy: transcript → drag → Ctrl+C (Ctrl+Shift+A = all). "
+            f"Esc stop · Ctrl+Shift+Q or /exit quit (Ctrl+Q often goes to VS Code). "
             f"F2 screenshot · F1 help[/]\n"
         )

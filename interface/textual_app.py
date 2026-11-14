@@ -17,7 +17,9 @@ from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Button, RichLog, Select, Static, TextArea
+from textual.widgets import Button, Select, Static, TextArea
+
+from interface.copyable_rich_log import CopyableRichLog
 
 from config import LLM_SHOW_STREAM_TOKENS, MAX_QUEUED_PROMPTS, PROMPT_BUSY_CHOICE_DIALOG, PermissionMode
 from core.execution_loop import AgentSession
@@ -61,6 +63,14 @@ def _set_system_clipboard(text: str) -> None:
         )
     except OSError:
         pass
+
+
+class ActivityStatus(Static):
+    """Step / LM Studio status — not the copyable transcript (see output log)."""
+
+    @property
+    def allow_select(self) -> bool:
+        return False
 
 
 class PromptTextArea(TextArea):
@@ -256,7 +266,7 @@ class MAgentApp(App[None]):
         background: #09090b;
         padding: 0 2 0 2;
     }
-    #chat_log_rich {
+    CopyableRichLog, #chat_log_rich {
         width: 1fr;
         height: 1fr;
         min-height: 8;
@@ -300,9 +310,10 @@ class MAgentApp(App[None]):
     """
 
     BINDINGS = [
-        Binding("ctrl+q", "quit", "Quit"),
-        Binding("ctrl+c", "cancel_run", "Stop current task", show=True),
-        Binding("escape", "cancel_run", "Stop current task", show=False),
+        # Ctrl+Q is often swallowed by VS Code / Cursor — use Ctrl+Shift+Q or /exit in IDE terminals.
+        Binding("ctrl+shift+q", "quit", "Quit mAgent", show=True),
+        Binding("ctrl+q", "quit", "Quit", show=False),
+        Binding("escape", "cancel_run", "Stop current task", show=True),
         Binding("ctrl+l", "clear_log", "Clear log"),
         Binding("f1", "show_help", "Help"),
         Binding("ctrl+shift+v", "attach_clipboard", "Attach screenshot", show=True),
@@ -344,9 +355,9 @@ class MAgentApp(App[None]):
                 yield Static(id="status-sidebar")
             with Vertical(id="main-pane"):
                 yield Static(id="main-header")
-                yield Static("[dim]Idle[/]", id="activity-status", markup=True)
+                yield ActivityStatus("[dim]Idle[/]", id="activity-status", markup=True)
                 with Vertical(id="chat-stack"):
-                    yield RichLog(
+                    yield CopyableRichLog(
                         id="chat_log_rich",
                         highlight=False,
                         markup=True,
@@ -430,7 +441,7 @@ class MAgentApp(App[None]):
         self.query_one("#status-sidebar", Static).update(body)
 
     def write_log(self, markup: str) -> None:
-        self.query_one("#chat_log_rich", RichLog).write(markup)
+        self.query_one("#chat_log_rich", CopyableRichLog).write(markup)
         self._chat_plain += plain_from_markup(markup)
 
     def set_activity_busy(self, busy: bool, status: str) -> None:
@@ -509,7 +520,7 @@ class MAgentApp(App[None]):
         return self._confirm_result
 
     def action_clear_log(self) -> None:
-        self.query_one("#chat_log_rich", RichLog).clear()
+        self.query_one("#chat_log_rich", CopyableRichLog).clear()
         self._chat_plain = ""
 
     def action_copy_all_output(self) -> None:
@@ -531,6 +542,29 @@ class MAgentApp(App[None]):
         self.workers.cancel_group(self, "agent")
         self.session.persist()
         self.exit()
+
+    def action_help_quit(self) -> None:
+        """Replace Textual's default Ctrl+C → 'press ctrl+q' (breaks in VS Code terminals)."""
+        self.action_smart_ctrl_c()
+
+    def action_smart_ctrl_c(self) -> None:
+        """Copy if transcript selected, else stop a busy turn, else show key hints."""
+        try:
+            selected = self.screen.get_selected_text()
+        except Exception:
+            selected = None
+        if selected and selected.strip():
+            self._push_selection_to_clipboard(selected)
+            return
+        if self._agent_busy:
+            self.action_cancel_run()
+            return
+        self.notify(
+            "Copy: select transcript text → Ctrl+C · Stop task: Esc · "
+            "Quit: Ctrl+Shift+Q or type /exit (Ctrl+Q may open the editor)",
+            title="mAgent keys",
+            timeout=8,
+        )
 
     def _enqueue_prompt(self, line: str, *, images: list[Path]) -> bool:
         if MAX_QUEUED_PROMPTS <= 0:
