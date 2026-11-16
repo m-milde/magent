@@ -11,10 +11,6 @@
 
 Fully local coding agent: **LM Studio → tools → your project files**. No cloud APIs.
 
-Project logo: [`magent.png`](magent.png) (transparent, trimmed). Regenerate from a flat backdrop source with `python scripts/trim_logo.py` (requires Pillow).
-
-Repository: [https://github.com/mmilde-tech/magent](https://github.com/mmilde-tech/magent)
-
 **LM Studio models (GGUF, etc.) are not part of this repo** — download and load them in LM Studio on your machine.
 
 ## Prerequisites
