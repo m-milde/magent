@@ -61,6 +61,11 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
         session.pending_images.clear()
         run = session.run_turn(line, ui, image_paths=images)
         session.persist(last_user_preview=line)
+        try:
+            session.record_turn_to_project_memory(line, run)
+            session.refresh_system_prompt()
+        except OSError:
+            pass
         if run.error:
             ui.error(run.error)
         elif run.finished and not run.assistant_text:

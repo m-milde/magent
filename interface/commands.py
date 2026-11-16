@@ -203,6 +203,13 @@ def handle_slash_command(
         ui.status("Syntax toolchain:")
         for line in toolchain_status_lines():
             ui.status(f"  {line}")
+        from core.model_health import doctor_model_lines
+
+        for line in doctor_model_lines(session.model_id):
+            ui.status(line)
+        ctx_tok = lmstudio.model_context_tokens(session.model_id)
+        if ctx_tok:
+            ui.status(f"LM Studio context length: {ctx_tok} tokens (for {session.model_id}).")
         return CommandResult(True)
 
     if cmd == "/verify":
@@ -382,7 +389,10 @@ def handle_slash_command(
             if len(loaded) == 1:
                 session.model_id = loaded[0]
                 session.persist()
-                ui.status(f"Synced agent → {loaded[0]}")
+                ui.status(
+                    f"Synced agent → {loaded[0]}. "
+                    "If a task is still running, press Esc to stop it before switching models in LM Studio."
+                )
                 return CommandResult(True)
             ui.models_table(llms, session.model_id)
             ui.status("Several models are loaded — pick one with `/model <#>` or `/model <partial-name>`.")
@@ -400,7 +410,10 @@ def handle_slash_command(
         except Exception as e:
             load_msg = f" (could not pre-load: {e})"
         session.persist()
-        ui.status(f"Model → {new_id}{load_msg}")
+        ui.status(
+            f"Model → {new_id}{load_msg}. "
+            "Esc stops the current task; /model alone does not cancel an in-progress turn."
+        )
         return CommandResult(True)
 
     ui.error(f"Unknown command: {cmd}. Try /help")

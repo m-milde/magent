@@ -40,7 +40,7 @@ After syntax + web coherence gates, if any touched file is `.html` / `.css` / `.
 
 No `package.json` or `node_modules` in the user project.
 
-**Note:** A text-only coder model (e.g. Qwen 3.5 9B) still runs smoke + saves screenshots but **skips** vision review unless you load a VLM in LM Studio (`/model`).
+**Note:** A text-only coder model (e.g. Qwen 3.5 9B) still runs smoke + contrast + saves screenshots but **skips** vision review (mAgent does not trust LM Studio “multimodal” tags for non–`-vl` Qwen ids). Load a real VLM for screenshot QA, or set `BUILTIN_WEB_SMOKE_VISION_REVIEW = False`.
 
 ## Optional `verify.yaml`
 

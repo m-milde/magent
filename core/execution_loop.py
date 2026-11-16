@@ -30,6 +30,8 @@ from config import (
     BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
     BUILTIN_WEB_SMOKE_VISION_REVIEW,
     BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
+    SMOKE_GATE_ASK_BEFORE_FIX,
+    SMOKE_GATE_SCOPE_STRICT,
     VERIFY_GATE_ENABLED,
     VERIFY_GATE_MAX_RETRIES,
     VERIFY_GATE_SKIP_WITHOUT_FULL,
@@ -46,6 +48,7 @@ from core.turn_integrity import (
     failing_targets,
     target_file_nudge,
     user_fix_intent,
+    smoke_should_auto_retry,
     work_claim_nudge,
     work_claim_without_disk_edit,
 )
@@ -58,6 +61,7 @@ from security.confirm import tool_needs_confirmation
 from tools.builtin_web_smoke import (
     apply_vision_review_to_smoke_report,
     builtin_web_smoke_nudge_message,
+    format_smoke_user_choice_prompt,
     evaluate_builtin_web_smoke,
 )
 from tools.web_smoke_vision import review_smoke_screenshots
@@ -145,6 +149,7 @@ class AgentSession:
     ask_mode: bool = False
     permission_stash: PermissionMode | None = None
     pending_images: list[Path] = field(default_factory=list)
+    allowed_shell_commands: set[str] = field(default_factory=set)
     messages: list[dict[str, Any]] = field(default_factory=list)
     session_record: SessionRecord | None = None
     token_totals: SessionTokenTotals = field(default_factory=SessionTokenTotals)
@@ -213,6 +218,53 @@ class AgentSession:
         else:
             self.messages.insert(0, {"role": "system", "content": prompt})
 
+    def trim_messages(self, ui: AgentUI | None = None) -> None:
+        def _warn(msg: str) -> None:
+            if ui is not None:
+                ui.status(msg)
+
+        self.messages = trim_context(
+            self.messages,
+            model_id=self.model_id,
+            on_warn=_warn,
+        )
+
+    def record_turn_to_project_memory(
+        self, user_text: str, result: AgentRunResult
+    ) -> None:
+        from memory.project_history import TurnMemoryRecord, append_turn_memory
+
+        sid = self.session_record.id if self.session_record else "local"
+        if self.planning_mode:
+            mode_label = "PLAN"
+        elif self.ask_mode:
+            mode_label = "ASK"
+        else:
+            mode_label = "ACT"
+        paths = []
+        seen: set[str] = set()
+        for c in self.backups.recent_changes(15):
+            p = str(c.get("path", "") or "").strip()
+            if p and p not in seen:
+                seen.add(p)
+                paths.append(p)
+        preview = (result.assistant_text or "").strip()
+        if result.error and not preview:
+            preview = result.error
+        append_turn_memory(
+            self.workspace,
+            TurnMemoryRecord(
+                session_id=sid,
+                user_text=user_text,
+                mode_label=mode_label,
+                finished=result.finished,
+                error=result.error,
+                assistant_preview=preview,
+                iterations=result.iterations,
+                files_modified=paths,
+            ),
+        )
+
     def persist(self, last_user_preview: str | None = None) -> None:
         if not self.session_record:
             return
@@ -266,7 +318,7 @@ class AgentSession:
         self.messages.append({"role": "user", "content": user_content})
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
-        self.messages = trim_context(self.messages)
+        self.trim_messages(ui)
         tools = openai_tool_schemas(ask_only=self.ask_mode)
         effective_perm = (
             PermissionMode.READ_ONLY if self.ask_mode else self.permission
@@ -390,7 +442,12 @@ class AgentSession:
                         name = tc.function.name
                         args = tc.function.arguments or "{}"
                         ui.tool_call(name, args)
-                        needs, reason, pkg_req = tool_needs_confirmation(name, args)
+                        needs, reason, pkg_req = tool_needs_confirmation(
+                            name,
+                            args,
+                            permission=ctx.permission,
+                            allowed_shell_commands=self.allowed_shell_commands,
+                        )
                         if needs:
                             if pkg_req is not None and hasattr(ui, "confirm_package_install"):
                                 allowed = ui.confirm_package_install(pkg_req, reason)
@@ -401,6 +458,13 @@ class AgentSession:
                         if needs and not allowed:
                             result = {"success": False, "error": "Cancelled by user."}
                         else:
+                            if allowed and name == "run_terminal":
+                                try:
+                                    cmd_ok = str(json.loads(args).get("command", "")).strip()
+                                    if cmd_ok:
+                                        self.allowed_shell_commands.add(cmd_ok)
+                                except json.JSONDecodeError:
+                                    pass
                             tool_path = ""
                             try:
                                 tool_path = str(json.loads(args).get("path", "") or "").strip()
@@ -495,7 +559,7 @@ class AgentSession:
                                 "content": json.dumps(result, ensure_ascii=False),
                             }
                         )
-                    self.messages = trim_context(self.messages)
+                    self.trim_messages(ui)
                     continue
 
                 if assistant_content:
@@ -525,7 +589,7 @@ class AgentSession:
                                     "content": syntax_gate_nudge_message(gate_report),
                                 }
                             )
-                            self.messages = trim_context(self.messages)
+                            self.trim_messages(ui)
                             continue
                         self.persist(last_user_preview=user_text)
                         return AgentRunResult(
@@ -556,6 +620,10 @@ class AgentSession:
                             self.workspace,
                             web_smoke.artifacts,
                         )
+                        if vision.get("skipped"):
+                            ui.activity_note(
+                                f"Smoke vision skipped: {vision.get('reason', 'not a VLM')}"
+                            )
                         apply_vision_review_to_smoke_report(web_smoke, vision)
                         if (
                             vision.get("skipped")
@@ -576,10 +644,30 @@ class AgentSession:
                     ):
                         ui.verify_gate_summary(web_smoke)
                     if not web_smoke.passed:
-                        if verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                        scoped_retry = smoke_should_auto_retry(user_text)
+                        confirm = getattr(ui, "confirm_action", None)
+                        user_fix = False
+                        if SMOKE_GATE_ASK_BEFORE_FIX and confirm:
+                            ui.status(
+                                "Browser check found issues — Allow/Deny to fix or finish."
+                            )
+                            ui.activity_note(
+                                "Smoke/contrast: click Allow to fix now, Deny to finish your task."
+                            )
+                            user_fix = bool(
+                                confirm(format_smoke_user_choice_prompt(web_smoke))
+                            )
+                        elif (
+                            not SMOKE_GATE_ASK_BEFORE_FIX
+                            and not SMOKE_GATE_SCOPE_STRICT
+                        ) or (
+                            not SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
+                        ):
+                            user_fix = True
+                        if user_fix and verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
                             verify_gate_retries += 1
                             ui.status(
-                                "Web smoke gate blocked completion — asking model to fix…"
+                                "Web smoke — asking model to fix reported issues…"
                             )
                             ui.activity_note(
                                 f"Web smoke retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
@@ -590,18 +678,23 @@ class AgentSession:
                                     "content": builtin_web_smoke_nudge_message(web_smoke),
                                 }
                             )
-                            self.messages = trim_context(self.messages)
+                            self.trim_messages(ui)
                             continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Built-in browser smoke still failing after "
-                                f"{VERIFY_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
-                            ),
-                        )
+                        if user_fix and verify_gate_retries >= VERIFY_GATE_MAX_RETRIES:
+                            self.persist(last_user_preview=user_text)
+                            return AgentRunResult(
+                                False,
+                                assistant_text=final_text,
+                                iterations=iteration,
+                                error=(
+                                    "Built-in browser smoke still failing after "
+                                    f"{VERIFY_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
+                                ),
+                            )
+                        if not user_fix:
+                            ui.status(
+                                "Task finished — browser issues left for later (/smoke)."
+                            )
 
                 if VERIFY_GATE_ENABLED and touched_paths:
                     verify_perm = self.permission
@@ -667,7 +760,7 @@ class AgentSession:
                                     "content": verify_gate_nudge_message(verify_report),
                                 }
                             )
-                            self.messages = trim_context(self.messages)
+                            self.trim_messages(ui)
                             continue
                         self.persist(last_user_preview=user_text)
                         return AgentRunResult(
@@ -704,7 +797,7 @@ class AgentSession:
                                 ),
                             }
                         )
-                        self.messages = trim_context(self.messages)
+                        self.trim_messages(ui)
                         continue
                     self.persist(last_user_preview=user_text)
                     return AgentRunResult(
@@ -740,7 +833,7 @@ class AgentSession:
                                     "content": target_file_nudge(target_failures),
                                 }
                             )
-                            self.messages = trim_context(self.messages)
+                            self.trim_messages(ui)
                             continue
                         self.persist(last_user_preview=user_text)
                         return AgentRunResult(
@@ -775,7 +868,7 @@ class AgentSession:
                             ),
                         }
                     )
-                    self.messages = trim_context(self.messages)
+                    self.trim_messages(ui)
                     continue
 
                 if (
@@ -800,7 +893,7 @@ class AgentSession:
                             ),
                         }
                     )
-                    self.messages = trim_context(self.messages)
+                    self.trim_messages(ui)
                     continue
 
                 if (
@@ -869,7 +962,7 @@ class AgentSession:
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
         self.messages.append({"role": "user", "content": user_content})
-        self.messages = trim_context(self.messages)
+        self.trim_messages(ui)
 
         plan_messages = list(self.messages)
         sys_prompt = build_system_prompt_for_turn(

@@ -53,6 +53,25 @@ def user_fix_intent(user_text: str) -> bool:
     return bool(_FIX_INTENT.search(user_text))
 
 
+_VISUAL_QA = re.compile(
+    r"(?i)\b("
+    r"smoke|contrast|accessib|a11y|wcag|theme|dark mode|visual|"
+    r"color|colour|readable|legib"
+    r")\b"
+)
+
+
+def user_visual_qa_intent(user_text: str) -> bool:
+    return bool(_VISUAL_QA.search(user_text))
+
+
+def smoke_should_auto_retry(user_text: str) -> bool:
+    """True when automatic browser-smoke retry matches what the user asked for."""
+    if user_fix_intent(user_text) or user_visual_qa_intent(user_text):
+        return True
+    return False
+
+
 def assistant_claims_files_changed(text: str) -> bool:
     if not text or len(text) < 8:
         return False

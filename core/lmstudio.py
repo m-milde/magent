@@ -73,6 +73,30 @@ def llm_detail(model_id: str) -> LlmInfo | None:
     return None
 
 
+def model_context_tokens(model_id: str) -> int | None:
+    """Loaded model context length from LM Studio v0 API when available."""
+    try:
+        data = _get(f"{LM_STUDIO_HOST}/api/v0/models", timeout=3).get("data") or []
+    except Exception:
+        return None
+    for m in data:
+        if m.get("id") != model_id:
+            continue
+        for key in (
+            "max_context_length",
+            "context_length",
+            "n_ctx",
+            "maxContextLength",
+        ):
+            val = m.get(key)
+            if val is not None:
+                try:
+                    return int(val)
+                except (TypeError, ValueError):
+                    continue
+    return None
+
+
 def default_llm(llms: list[LlmInfo]) -> LlmInfo | None:
     if not llms:
         return None

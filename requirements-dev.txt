@@ -1,0 +1,2 @@
+# Optional dev deps; tests still run with: python -m unittest discover -s tests
+pytest>=8.0

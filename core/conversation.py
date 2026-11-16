@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from config import PermissionMode
+from config import PermissionMode, SYSTEM_PROMPT_WEB_RULES
 from memory.global_memory import load_global_memory
 from memory.project_memory import load_project_memory_summary
 from security.permissions import mode_label
@@ -39,6 +39,19 @@ Behavior:
 - Finish with a concise summary and optional "Next: `/act` to implement …" — do not loop on failed write tools.
 """
 
+WEB_PROJECT_RULES = """
+- End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
+- Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
+- Theme toggle: if JS adds a class to body, CSS must define that class with real variable/color overrides.
+- Browser smoke: call run_web_smoke (mAgent venv Playwright). Never npm install playwright in the user project.
+- After HTML/CSS/JS edits, browser smoke may run at turn end; if it finds issues, mAgent asks Allow/Deny before any extra fix pass.
+- Theme toggle bugs: smoke fails if body.dark-mode has no matching CSS — fix css/styles.css, then run_web_smoke again.
+"""
+
+
+def _workspace_has_web_root(workspace: Path) -> bool:
+    return (workspace.resolve() / "index.html").is_file()
+
 
 def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
     ws = workspace.resolve()
@@ -50,6 +63,10 @@ def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
         memory_block += f"\n\n## Project memory (may be stale — verify in source)\n{project_mem}"
     if global_mem and "Not yet analyzed" not in global_mem:
         memory_block += f"\n\n## User global preferences\n{global_mem}"
+
+    web_rules = ""
+    if SYSTEM_PROMPT_WEB_RULES and _workspace_has_web_root(ws):
+        web_rules = "\nStatic web project (index.html present):\n" + WEB_PROJECT_RULES
 
     return f"""You are mAgent — a precise, autonomous coding assistant running entirely on the user's machine.
 
@@ -71,14 +88,8 @@ Rules:
 - Prefer small steps: list/project_tree → read → edit → validate_syntax.
 - After every edit_file/write_file, read syntax_check in the tool result (auto-attached). If valid is false, fix and re-validate — never claim syntax is OK without validate_syntax showing valid=true.
 - validate_syntax: valid=null only means no validator for that extension (not success). verify_file only checks existence/size, not syntax.
-- End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS (body.dark-mode or .dark-mode); duplicate </body> fails. The gate blocks "done" until fixed.
-- Static pages (HTML/CSS/JS): one logical block per card/section — matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
-- Theme toggle: if JS adds a class to body, CSS must define that class with real variable/color overrides (not only @media prefers-color-scheme). read_file css + js together before saying theme works.
-- Never say "responsive", "theming works", or "structurally sound" while syntax_check or the gate reports FAIL/UNKNOWN on edited files.
-- Browser smoke: call run_web_smoke (mAgent venv Playwright). Never npm install playwright or npx playwright in the user project.
-- After HTML/CSS/JS edits, an automatic end-of-turn smoke gate runs too; fix failures before saying done.
-- Theme toggle bugs: smoke fails if #theme-toggle adds body.dark-mode but CSS does not change background-color — fix css/styles.css, then run_web_smoke again.
-- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission (mAgent prompts Allow/Deny when configured). `/doctor` checks LM Studio and Chromium.
+- Never claim syntax/theme/responsive OK while syntax_check or the gate reports FAIL/UNKNOWN on edited files.
+- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission. `/doctor` checks LM Studio and Chromium.
 - When editing code (CSS/HTML/JS/TSX/py/json), proactively fix pre-existing syntax errors you encounter even if the user did not mention them.
 - TypeScript/React: project tsc may report errors outside the file you edited — fix or explain blockers before finishing.
 - Use run_terminal for builds/tests in FULL mode.
@@ -86,8 +97,8 @@ Rules:
 - Stay inside the workspace; paths are relative to the workspace root.
 - Give concise status to the user; do not dump long internal reasoning.
 - When the task is done, summarize what changed and how to verify.
-- To update project knowledge, write markdown files under .local-agent/project_memory/ when asked.
-{memory_block}"""
+- Project continuity lives under .local-agent/project_memory/ (project_memory.md, project_history.md only). mAgent updates those markdown files automatically — do not create index.html or other project files under .local-agent/. Never use a folder named project_history; history is project_history.md inside project_memory/.
+{web_rules}{memory_block}"""
 
 
 def build_system_prompt_for_turn(

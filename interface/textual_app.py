@@ -14,6 +14,7 @@ from pathlib import Path
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.reactive import reactive
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
@@ -21,7 +22,15 @@ from textual.widgets import Button, Select, Static, TextArea
 
 from interface.copyable_rich_log import CopyableRichLog
 
-from config import LLM_SHOW_STREAM_TOKENS, MAX_QUEUED_PROMPTS, PROMPT_BUSY_CHOICE_DIALOG, PermissionMode
+from config import (
+    LLM_SHOW_STREAM_TOKENS,
+    MAX_QUEUED_PROMPTS,
+    PROMPT_BUSY_CHOICE_DIALOG,
+    TEXTUAL_SIDEBAR_WIDTH,
+    TEXTUAL_SIDEBAR_WIDTH_MAX,
+    TEXTUAL_SIDEBAR_WIDTH_MIN,
+    PermissionMode,
+)
 from core.execution_loop import AgentSession
 from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
 from interface.commands import CommandResult, handle_slash_command
@@ -71,6 +80,49 @@ class ActivityStatus(Static):
     @property
     def allow_select(self) -> bool:
         return False
+
+
+class SidebarRail(Static):
+    """Drag horizontally to resize sidebar; click (no drag) to collapse / expand."""
+
+    DEFAULT_CSS = """
+    SidebarRail {
+        width: 1;
+        min-width: 1;
+        max-width: 1;
+        height: 1fr;
+        background: #27272a;
+        color: #52525b;
+        align: center middle;
+        &:hover {
+            background: #3f3f46;
+            color: #a1a1aa;
+        }
+        &:focus {
+            background: #3b82f6;
+            color: #fafafa;
+        }
+    }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield Static("┊", id="sidebar-rail-glyph")
+
+    def on_mouse_down(self, event: events.MouseDown) -> None:
+        if event.button != 1:
+            return
+        app = self.app
+        if isinstance(app, MAgentApp):
+            app.begin_sidebar_resize(event.screen_x, self)
+        event.stop()
+
+    def on_mouse_up(self, event: events.MouseUp) -> None:
+        if event.button != 1:
+            return
+        app = self.app
+        if isinstance(app, MAgentApp):
+            app.end_sidebar_resize(self)
+        event.stop()
 
 
 class PromptTextArea(TextArea):
@@ -225,11 +277,18 @@ class MAgentApp(App[None]):
     }
     #sidebar {
         width: 40;
-        min-width: 32;
-        max-width: 48;
+        min-width: 24;
+        max-width: 76;
         border: none;
         background: #18181b;
         padding: 1 2;
+    }
+    #sidebar.collapsed {
+        width: 0;
+        min-width: 0;
+        max-width: 0;
+        padding: 0;
+        overflow: hidden;
     }
     #sidebar-title {
         text-style: bold;
@@ -320,9 +379,12 @@ class MAgentApp(App[None]):
         Binding("f2", "attach_clipboard", "Attach screenshot", show=True),
         Binding("ctrl+alt+v", "attach_clipboard", "Attach screenshot", show=False),
         Binding("ctrl+shift+a", "copy_all_output", "Copy all output", show=True),
+        Binding("f3", "toggle_sidebar", "Toggle sidebar", show=True),
     ]
 
     TITLE = "mAgent"
+    sidebar_width = reactive(TEXTUAL_SIDEBAR_WIDTH)
+    sidebar_collapsed = reactive(False)
 
     def __init__(
         self,
@@ -347,12 +409,18 @@ class MAgentApp(App[None]):
         self._agent_busy = False
         self._prompt_queue: list[dict] = []
         self._pending_interrupt: dict | None = None
+        self._sidebar_drag = False
+        self._sidebar_drag_x = 0
+        self._sidebar_drag_start_w = TEXTUAL_SIDEBAR_WIDTH
+        self._sidebar_resized_gesture = False
+        self._sidebar_width_before_collapse = TEXTUAL_SIDEBAR_WIDTH
 
     def compose(self) -> ComposeResult:
         with Horizontal():
             with VerticalScroll(id="sidebar"):
                 yield Static("[#3b82f6]m[/][#fafafa]Agent[/]", id="sidebar-title", markup=True)
                 yield Static(id="status-sidebar")
+            yield SidebarRail(id="sidebar-rail")
             with Vertical(id="main-pane"):
                 yield Static(id="main-header")
                 yield ActivityStatus("[dim]Idle[/]", id="activity-status", markup=True)
@@ -385,7 +453,69 @@ class MAgentApp(App[None]):
 
     def on_mount(self) -> None:
         self._refresh_chrome()
+        self._apply_sidebar_layout()
         self.query_one("#prompt-input", PromptTextArea).focus()
+
+    def watch_sidebar_width(self, _width: int) -> None:
+        self._apply_sidebar_layout()
+
+    def watch_sidebar_collapsed(self, _collapsed: bool) -> None:
+        self._apply_sidebar_layout()
+
+    def _apply_sidebar_layout(self) -> None:
+        try:
+            sidebar = self.query_one("#sidebar", VerticalScroll)
+            rail_glyph = self.query_one("#sidebar-rail-glyph", Static)
+        except Exception:
+            return
+        if self.sidebar_collapsed:
+            sidebar.add_class("collapsed")
+            rail_glyph.update("▸")
+        else:
+            sidebar.remove_class("collapsed")
+            sidebar.styles.width = self.sidebar_width
+            rail_glyph.update("┊")
+
+    def begin_sidebar_resize(self, screen_x: int, handle: SidebarRail) -> None:
+        if self.sidebar_collapsed:
+            self.sidebar_collapsed = False
+            self.sidebar_width = self._sidebar_width_before_collapse
+        self._sidebar_drag = True
+        self._sidebar_drag_x = screen_x
+        self._sidebar_drag_start_w = self.sidebar_width
+        self._sidebar_resized_gesture = False
+        handle.capture_mouse(capture=True)
+
+    def end_sidebar_resize(self, handle: SidebarRail) -> None:
+        if not self._sidebar_drag:
+            return
+        self._sidebar_drag = False
+        handle.capture_mouse(capture=False)
+        if not self._sidebar_resized_gesture:
+            self.action_toggle_sidebar()
+
+    def action_toggle_sidebar(self) -> None:
+        if self.sidebar_collapsed:
+            self.sidebar_collapsed = False
+            self.sidebar_width = self._sidebar_width_before_collapse
+            self.notify("Sidebar expanded", timeout=1)
+        else:
+            self._sidebar_width_before_collapse = self.sidebar_width
+            self.sidebar_collapsed = True
+            self.notify("Sidebar collapsed — F3 or click ▸ to expand", timeout=3)
+
+    async def on_mouse_move(self, event: events.MouseMove) -> None:
+        if not self._sidebar_drag or self.sidebar_collapsed:
+            return
+        delta = event.screen_x - self._sidebar_drag_x
+        if abs(delta) >= 2:
+            self._sidebar_resized_gesture = True
+        new_w = max(
+            TEXTUAL_SIDEBAR_WIDTH_MIN,
+            min(TEXTUAL_SIDEBAR_WIDTH_MAX, self._sidebar_drag_start_w + delta),
+        )
+        if new_w != self.sidebar_width:
+            self.sidebar_width = new_w
 
     def _sync_mode_select(self) -> None:
         sel = self.query_one("#mode-select", Select)
@@ -713,7 +843,8 @@ class MAgentApp(App[None]):
                 )
             ):
                 self.call_from_thread(self._sync_sidebar_from_session)
-            self.call_from_thread(self._drain_prompt_queue)
+            # Do not drain the prompt queue after slash-only commands (e.g. /model sync).
+            # Otherwise a queued task can start right when the user only meant to switch models.
             return
 
         if queued_images is not None:
@@ -726,6 +857,11 @@ class MAgentApp(App[None]):
         ui.user_input_echo(line)
         run = self.session.run_turn(line, ui, image_paths=images)
         self.session.persist(last_user_preview=line)
+        try:
+            self.session.record_turn_to_project_memory(line, run)
+            self.session.refresh_system_prompt()
+        except OSError:
+            pass
         if run.error:
             ui.error(run.error)
         elif run.finished and not run.assistant_text:

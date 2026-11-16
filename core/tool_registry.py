@@ -90,10 +90,18 @@ def _build_tool_schemas() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read a text file from the workspace.",
+                "description": (
+                    "Read a text file from the workspace. For large files use start_line/end_line "
+                    "(1-based inclusive). Set line_numbers true for grep-friendly output."
+                ),
                 "parameters": {
                     "type": "object",
-                    "properties": {"path": {"type": "string"}},
+                    "properties": {
+                        "path": {"type": "string"},
+                        "start_line": {"type": "integer"},
+                        "end_line": {"type": "integer"},
+                        "line_numbers": {"type": "boolean", "default": False},
+                    },
                     "required": ["path"],
                 },
             },
@@ -345,7 +353,14 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
         if name == "project_tree":
             return fs_tools.tool_project_tree(ws, args.get("path", "."), args.get("max_depth", 4))
         if name == "read_file":
-            return fs_tools.tool_read_file(ws, args["path"], perm)
+            return fs_tools.tool_read_file(
+                ws,
+                args["path"],
+                perm,
+                start_line=args.get("start_line"),
+                end_line=args.get("end_line"),
+                line_numbers=bool(args.get("line_numbers", False)),
+            )
         if name == "write_file":
             result = fs_tools.tool_write_file(ws, args["path"], args["content"], perm, backups)
             return _attach_syntax_check(ws, result, args.get("path", ""))

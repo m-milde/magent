@@ -77,7 +77,15 @@ def tool_list_directory(
     return _ok({"path": str(root), "entries": entries, "count": len(entries)})
 
 
-def tool_read_file(workspace: Path, path: str, permission: PermissionMode = PermissionMode.EDIT) -> dict:
+def tool_read_file(
+    workspace: Path,
+    path: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    *,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    line_numbers: bool = False,
+) -> dict:
     try:
         target = resolve_in_workspace(workspace, path)
     except PermissionError as e:
@@ -86,12 +94,40 @@ def tool_read_file(workspace: Path, path: str, permission: PermissionMode = Perm
         return _err(f"Not a file: {target}")
     try:
         size = target.stat().st_size
-        if size > MAX_READ_BYTES:
-            return _err(f"File too large ({size} bytes). Max {MAX_READ_BYTES}.")
+        if size > MAX_READ_BYTES and start_line is None and end_line is None:
+            return _err(
+                f"File too large ({size} bytes). Max {MAX_READ_BYTES}. "
+                "Use start_line/end_line to read a slice."
+            )
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return _err(str(e))
-    return _ok({"path": path, "size": size, "content": text})
+    lines = text.splitlines()
+    total_lines = len(lines)
+    s = 1 if start_line is None else max(1, int(start_line))
+    e = total_lines if end_line is None else min(total_lines, int(end_line))
+    if s > total_lines:
+        return _err(f"start_line {s} beyond file end ({total_lines} lines)")
+    if e < s:
+        return _err(f"end_line {e} must be >= start_line {s}")
+    slice_lines = lines[s - 1 : e]
+    if line_numbers:
+        content = "\n".join(f"{s + i}: {ln}" for i, ln in enumerate(slice_lines))
+    else:
+        content = "\n".join(slice_lines)
+        if e < total_lines or s > 1:
+            content += "\n"
+    meta: dict = {
+        "path": path,
+        "size": size,
+        "content": content,
+        "total_lines": total_lines,
+        "start_line": s,
+        "end_line": e,
+    }
+    if s > 1 or e < total_lines:
+        meta["partial"] = True
+    return _ok(meta)
 
 
 def tool_write_file(

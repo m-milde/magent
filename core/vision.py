@@ -64,12 +64,31 @@ exit 0
 """
 
 
+_QWEN_VL_ID_MARKERS = (
+    "qwen2-vl",
+    "qwen2.5-vl",
+    "qwen3-vl",
+    "qwen-vl",
+    "-vl",
+    "vl-",
+)
+
+
+def _qwen_chat_text_only(model_id_low: str) -> bool:
+    """Non-VL Qwen ids (e.g. qwen3.5-9b) must not run image QA — LM Studio may still tag them multimodal."""
+    if "qwen" not in model_id_low:
+        return False
+    return not any(m in model_id_low for m in _QWEN_VL_ID_MARKERS)
+
+
 def model_supports_vision(model_id: str, *, kind: str | None = None, capabilities: list[str] | None = None) -> bool:
+    low = model_id.lower()
+    if _qwen_chat_text_only(low):
+        return False
     if kind and kind.lower() in ("vlm", "vision", "multimodal"):
         return True
     if capabilities and any("vision" in c.lower() or "image" in c.lower() for c in capabilities):
         return True
-    low = model_id.lower()
     return any(
         tag in low
         for tag in (
@@ -83,6 +102,33 @@ def model_supports_vision(model_id: str, *, kind: str | None = None, capabilitie
             "qwen-vl",
         )
     )
+
+
+def downscale_images_for_vision(paths: list[Path], *, max_edge: int = 960) -> list[Path]:
+    """Return paths safe to send to a VLM; downscale large smoke PNGs when Pillow is available."""
+    if max_edge <= 0:
+        return paths
+    try:
+        from PIL import Image  # type: ignore[import-untyped]
+    except ImportError:
+        return paths
+    out: list[Path] = []
+    for src in paths:
+        try:
+            with Image.open(src) as im:
+                w, h = im.size
+                if max(w, h) <= max_edge:
+                    out.append(src)
+                    continue
+                scale = max_edge / float(max(w, h))
+                nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
+                resized = im.convert("RGB").resize((nw, nh), Image.Resampling.LANCZOS)
+                tmp = src.parent / f".vision-{src.stem}-{max_edge}{src.suffix}"
+                resized.save(tmp, format=src.suffix.lstrip(". ").upper() or "PNG", optimize=True)
+                out.append(tmp)
+        except OSError:
+            out.append(src)
+    return out
 
 
 def attachments_dir(workspace: Path) -> Path:

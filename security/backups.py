@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from config import APP_DIR
+
+CHANGES_LOG = "changes.jsonl"
 
 
 def _workspace_key(workspace: Path) -> str:
@@ -38,6 +41,45 @@ class BackupStore:
         key = _workspace_key(self.workspace)
         self.root = APP_DIR / "backups" / key
         self.root.mkdir(parents=True, exist_ok=True)
+        self._load_changes_log()
+
+    def _changes_log_path(self) -> Path:
+        return self.root / CHANGES_LOG
+
+    def _load_changes_log(self) -> None:
+        path = self._changes_log_path()
+        if not path.is_file():
+            return
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            bf = Path(row.get("backup_file", ""))
+            if not bf.is_file():
+                continue
+            self.changes.append(
+                ChangeRecord(
+                    relative_path=str(row.get("relative_path", "")),
+                    backup_file=bf,
+                    timestamp=str(row.get("timestamp", "")),
+                    operation=str(row.get("operation", "")),
+                )
+            )
+
+    def _append_changes_log(self, rec: ChangeRecord) -> None:
+        path = self._changes_log_path()
+        row = {
+            "relative_path": rec.relative_path,
+            "backup_file": str(rec.backup_file),
+            "timestamp": rec.timestamp,
+            "operation": rec.operation,
+        }
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def _stamp(self) -> str:
         return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
@@ -59,6 +101,7 @@ class BackupStore:
             operation=operation,
         )
         self.changes.append(rec)
+        self._append_changes_log(rec)
         return backup_path
 
     def latest_for(self, relative_path: str) -> ChangeRecord | None:

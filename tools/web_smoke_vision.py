@@ -12,10 +12,16 @@ from typing import Any
 
 from openai import OpenAI
 
+from config import (
+    BUILTIN_WEB_SMOKE_VISION_MAX_EDGE,
+    BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC,
+    LM_STUDIO_API_KEY,
+    LM_STUDIO_BASE_URL,
+)
 from core import lmstudio
 from core.llm_chat import complete_chat
 from core.text_sanitize import strip_think_blocks
-from core.vision import build_user_content, model_supports_vision
+from core.vision import build_user_content, downscale_images_for_vision, model_supports_vision
 
 _VISION_PROMPT = """Visual QA for a static HTML page (screenshots from headless Chromium).
 
@@ -92,9 +98,15 @@ def review_smoke_screenshots(
             "model_id": model_id,
         }
 
-    content = build_user_content(_VISION_PROMPT, paths)
+    vision_paths = downscale_images_for_vision(paths, max_edge=BUILTIN_WEB_SMOKE_VISION_MAX_EDGE)
+    content = build_user_content(_VISION_PROMPT, vision_paths)
+    vclient = OpenAI(
+        base_url=LM_STUDIO_BASE_URL,
+        api_key=LM_STUDIO_API_KEY,
+        timeout=float(BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC),
+    )
     message, err, _progress = complete_chat(
-        client,
+        vclient,
         model=model_id,
         messages=[{"role": "user", "content": content}],
         tools=None,

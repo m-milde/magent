@@ -19,6 +19,10 @@ BLOCKED_PATTERNS = [
     re.compile(r"\brmdir\s+/s\s+[a-z]:\\", re.I),
     re.compile(r"reg\s+delete", re.I),
     re.compile(r"shutdown\s+/[rs]", re.I),
+    re.compile(r"\bsudo\s+", re.I),
+    re.compile(r"\brm\s+-rf\s+/", re.I),
+    re.compile(r"\bmkfs\b", re.I),
+    re.compile(r"\bdd\s+if=", re.I),
 ]
 
 MAX_OUTPUT = 24_000

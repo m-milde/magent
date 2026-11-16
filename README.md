@@ -57,6 +57,9 @@ pip install -r requirements.txt
 - **Syntax gate (Phase A)** + **validators (Phase B)** — universal lint, py/js/css/html, React TS via `tsc`/esbuild; `/status` shows toolchain. See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for Phases C–E.
 - **Edit diffs** — after each `write_file` / `edit_file`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
+- **Context trim** — shrinks old tool output, sizes limit from LM Studio when possible; warns in status when full
+- **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart
+- **FULL shell** — confirm each new command (allow once → skip repeats this session); see [docs/SHELL_SAFETY.md](docs/SHELL_SAFETY.md)
 
 Sessions, backups, git tools — type `/help` in the app.
 
@@ -99,6 +102,16 @@ Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be runn
 | `WORK_CLAIM_GATE_ENABLED` | `True` | Block chat-only “fixed” without `edit_file`/`write_file` |
 | `TARGET_FILE_GATE_ENABLED` | `True` | Block while paths in the task still fail syntax on disk |
 | `MAX_WORK_CLAIM_RETRIES` | `4` | Retries for work-claim / target-file gates |
+| `SHELL_CONFIRM_EVERY` | `True` | Prompt before each `run_terminal` in FULL (session allowlist on Allow) |
+| `CONTEXT_LIMIT_CHARS` | `120000` | Chat history cap before trim (tool blobs shrunk first) |
+| `CONTEXT_LIMIT_TOKENS` | `None` | Optional fixed token cap (overrides LM Studio sizing) |
+| `SYSTEM_PROMPT_WEB_RULES` | `True` | Extra HTML/smoke rules only if workspace has `index.html` |
+
+**Environment (optional):** `MAGENT_LM_STUDIO_HOST`, `MAGENT_LM_STUDIO_API_KEY`, `MAGENT_CONTEXT_LIMIT_CHARS`, `MAGENT_CONTEXT_LIMIT_TOKENS`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
+
+**Tools:** `read_file` accepts `start_line`, `end_line`, `line_numbers` for large files.
+
+Tests: `python -m unittest discover -s tests` · optional `pip install -r requirements-dev.txt`.
 
 See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for behavior and future phases (C–E).
 

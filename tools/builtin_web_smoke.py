@@ -304,6 +304,35 @@ def apply_vision_review_to_smoke_report(
     )
 
 
+def format_smoke_user_choice_prompt(report: VerifyGateReport) -> str:
+    """Dialog body: optional fixes after the user's task is otherwise complete."""
+    lines = [
+        "BROWSER CHECK (optional)",
+        "────────────────────────────",
+        "Your edits can stay as they are. Playwright reported:",
+        "",
+    ]
+    for item in report.failures[:8]:
+        name = item.get("name", "check")
+        err = str(item.get("error", "?"))[:500]
+        lines.append(f"• {name}")
+        lines.append(f"  {err}")
+        lines.append("")
+    if len(report.failures) > 8:
+        lines.append(f"• … and {len(report.failures) - 8} more")
+        lines.append("")
+    for rel in report.artifacts[:4]:
+        lines.append(f"• Screenshot: {rel}")
+    lines.extend(
+        [
+            "",
+            "Allow — agent runs another fix pass for these issues.",
+            "Deny — finish now; re-check later with /smoke.",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
     parts = [
         "Built-in browser smoke (mAgent Playwright) blocked finishing this turn.",

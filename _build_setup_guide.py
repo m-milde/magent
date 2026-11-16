@@ -270,8 +270,17 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
       <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
+      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, Playwright, toolchain</td></tr>
       <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
     </table></div>
+  </div>
+
+  <h2 class="section-title" id="advanced">Advanced (optional)</h2>
+  <div class="card">
+    <p><b>Large files:</b> the agent can call <code>read_file</code> with <code>start_line</code> / <code>end_line</code> so context stays small.</p>
+    <p><b>Context:</b> long chats are trimmed automatically (old tool output shrunk first). Status bar may warn when near the limit — use <code>/clear</code> if the model forgets earlier steps.</p>
+    <p><b>LM Studio URL/key:</b> set <code>MAGENT_LM_STUDIO_HOST</code> or <code>MAGENT_LM_STUDIO_API_KEY</code> before <code>run.bat</code> if not using default <code>127.0.0.1:1234</code>.</p>
+    <p><b>Developers:</b> <code>python -m unittest discover -s tests</code> · see <code>IMPROVEMENTS.md</code> for roadmap (macOS support deferred).</p>
   </div>
 
   <h2 class="section-title" id="permissions">Permissions</h2>
@@ -282,7 +291,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td>edit (default)</td><td>+ write, edit, create, delete (confirm)</td><td>No</td></tr>
       <tr><td>full</td><td>Same as edit</td><td>PowerShell in workspace via <code>run_terminal</code></td></tr>
     </table></div>
-    <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt.</div>
+    <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt. In <b>full</b> mode, <b>each new</b> shell command also asks Allow/Deny (same exact command is remembered for this session). Set <code>MAGENT_SHELL_CONFIRM_EVERY=0</code> to turn that off — see <code>docs/SHELL_SAFETY.md</code>.</div>
   </div>
 
   <h2 class="section-title" id="agent-tasks">Example tasks</h2>
@@ -316,7 +325,8 @@ Run npm run build and report errors.</pre></div>
     <div class="code"><button type="button" class="copy">Copy</button><pre>/sessions
 /resume a1b2c3d4e5f6
 /new</pre></div>
-    <p>Before overwriting files, the agent copies prior content to <code>backups\</code>. Restore with <code>/rollback relative\path\file</code>.</p>
+    <p>Before overwriting files, the agent copies prior content to <code>backups\</code> and logs changes in <code>changes.jsonl</code> (survives restart). Restore with <code>/rollback relative\path\file</code>.</p>
+    <p><code>/model</code> or <code>/model sync</code> does <b>not</b> start a new task — press <b>Esc</b> if a turn is still running before switching models.</p>
   </div>
 
   <h2 class="section-title" id="git-memory">Git and memory</h2>
@@ -330,7 +340,8 @@ Run npm run build and report errors.</pre></div>
     <div class="table-wrap"><table>
       <tr><th>Problem</th><th>Fix</th></tr>
       <tr><td>Cannot reach LM Studio</td><td>Start local server in LM Studio; confirm <code>http://127.0.0.1:1234/v1/models</code> in browser.</td></tr>
-      <tr><td>Model chats but never uses tools</td><td>Switch to a tool-capable model; try Qwen Coder; check LM Studio tool-calling support.</td></tr>
+      <tr><td>Model chats but never uses tools</td><td><code>/doctor</code> for hints · use Qwen2.5-Coder (or similar) · avoid generic “uncensored” chat models in Agent mode.</td></tr>
+      <tr><td>Garbled status / schema spam</td><td>Model is not tool-calling — Esc, switch coder model, <code>/clear</code> if needed.</td></tr>
       <tr><td><code>Shell execution requires FULL ACCESS</code></td><td>Type <code>/permissions</code> until mode is <b>full</b>.</td></tr>
       <tr><td>Package install blocked</td><td>You denied the prompt, or command matched a blocked pattern — review and approve if intended.</td></tr>
       <tr><td>Path outside workspace</td><td>Pass paths relative to workspace; do not point tools at <code>C:\</code> outside project.</td></tr>

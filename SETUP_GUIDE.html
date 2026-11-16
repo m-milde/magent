@@ -960,7 +960,6 @@
         <a href="#ui-modes">UI modes</a>
         <a href="#commands">Slash commands</a>
         <a href="#permissions">Permissions</a>
-        <a href="#verification">Syntax &amp; edits</a>
       </div>
 
       <div class="toc-group">
@@ -1128,8 +1127,17 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
       <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
+      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, Playwright, toolchain</td></tr>
       <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
     </table></div>
+  </div>
+
+  <h2 class="section-title" id="advanced">Advanced (optional)</h2>
+  <div class="card">
+    <p><b>Large files:</b> the agent can call <code>read_file</code> with <code>start_line</code> / <code>end_line</code> so context stays small.</p>
+    <p><b>Context:</b> long chats are trimmed automatically (old tool output shrunk first). Status bar may warn when near the limit — use <code>/clear</code> if the model forgets earlier steps.</p>
+    <p><b>LM Studio URL/key:</b> set <code>MAGENT_LM_STUDIO_HOST</code> or <code>MAGENT_LM_STUDIO_API_KEY</code> before <code>run.bat</code> if not using default <code>127.0.0.1:1234</code>.</p>
+    <p><b>Developers:</b> <code>python -m unittest discover -s tests</code> · see <code>IMPROVEMENTS.md</code> for roadmap (macOS support deferred).</p>
   </div>
 
   <h2 class="section-title" id="permissions">Permissions</h2>
@@ -1140,31 +1148,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td>edit (default)</td><td>+ write, edit, create, delete (confirm)</td><td>No</td></tr>
       <tr><td>full</td><td>Same as edit</td><td>PowerShell in workspace via <code>run_terminal</code></td></tr>
     </table></div>
-    <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt.</div>
-  </div>
-
-  <h2 class="section-title" id="verification">Syntax, trust &amp; edit feedback</h2>
-  <div class="card">
-    <p><b>Automatic diffs:</b> After each successful <code>edit_file</code> / <code>write_file</code>, the chat shows a colored unified diff (<code>path +N -M</code>, green/red lines). Same format for <code>/diff path</code>. Turn off with <code>SHOW_EDIT_DIFF_ON_SAVE = False</code> in <code>config.py</code>.</p>
-    <p><b>Syntax gate (Phase A):</b> Before a turn ends, edited files must pass <code>validate_syntax</code> (up to <code>SYNTAX_GATE_MAX_RETRIES</code>). Activity log (F2): <code>syntax_check OK/FAIL/UNKNOWN</code> and gate summary.</p>
-    <p><b>Validators (Phase B):</b> Universal lint (separators, braces) plus Python, JSON, JS (<code>node</code>), CSS/HTML heuristics, <code>.ts</code>/<code>.tsx</code> via <code>tsc --noEmit</code> (project <code>tsconfig.json</code> when present) or <code>esbuild</code>. <code>/status</code> lists Node/tsc/esbuild.</p>
-    <p><b>Anti “fake fix” gates:</b> If the model says it fixed a file or pastes a patch in chat but no tool write succeeded, or named files still fail validation on disk, the turn is blocked until tools fix them (<code>WORK_CLAIM_GATE_ENABLED</code>, <code>TARGET_FILE_GATE_ENABLED</code>).</p>
-    <p><b>Failed <code>edit_file</code>:</b> When <code>old_string</code> does not match, the tool returns a line-numbered <code>context_excerpt</code> — ask the model to copy from <code>read_file</code> exactly.</p>
-    <div class="table-wrap"><table>
-      <tr><th><code>config.py</code></th><th>Default</th><th>Purpose</th></tr>
-      <tr><td><code>SYNTAX_GATE_ENABLED</code></td><td>True</td><td>Block done while edited files fail syntax</td></tr>
-      <tr><td><code>WORK_CLAIM_GATE_ENABLED</code></td><td>True</td><td>Block chat-only “fixes”</td></tr>
-      <tr><td><code>TARGET_FILE_GATE_ENABLED</code></td><td>True</td><td>Block while target paths still invalid</td></tr>
-      <tr><td><code>SHOW_EDIT_DIFF_ON_SAVE</code></td><td>True</td><td>Colored diff after each save</td></tr>
-    </table></div>
-    <p><b>Large files / slow GPU:</b> After <code>read_file</code> on a big file, the next LM step can take many minutes. Use <code>/clear</code>, scope tasks (“fix lines 146–152 only”), lower LM Studio context, or <b>Ctrl+C</b> if waiting exceeds ~10 minutes (HTTP timeout).</p>
-    <p>Full detail and Phases C–E (planned): <code>docs/TRUST_AND_VERIFICATION.md</code>.</p>
-  </div>
-
-  <h2 class="section-title" id="ide">VS Code / Cursor</h2>
-  <div class="card">
-    <p>Open the <b>mAgent</b> clone in the IDE (not only your app project, unless you use tasks with a custom <code>-w</code> path). Start LM Studio, then <b>Terminal → Run Task…</b> and choose e.g. <b>mAgent: Classic UI (IDE terminal)</b> for a compact panel, or <b>mAgent: Textual UI</b> for the full layout.</p>
-    <p>Tasks are defined in <code>.vscode/tasks.json</code>; the prompt asks for the project folder to edit (<code>-w</code>).</p>
+    <div class="warn">Deletes, <code>git commit</code>, risky shell, and <b>package installs</b> always show a confirmation prompt. In <b>full</b> mode, <b>each new</b> shell command also asks Allow/Deny (same exact command is remembered for this session). Set <code>MAGENT_SHELL_CONFIRM_EVERY=0</code> to turn that off — see <code>docs/SHELL_SAFETY.md</code>.</div>
   </div>
 
   <h2 class="section-title" id="agent-tasks">Example tasks</h2>
@@ -1192,36 +1176,14 @@ Run npm run build and report errors.</pre></div>
     <div class="note">ComfyUI’s Python is separate (<code>Visual generator\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
   </div>
 
-  <h2 class="section-title" id="sessions">Sessions, restart &amp; rollback</h2>
+  <h2 class="section-title" id="sessions">Sessions and rollback</h2>
   <div class="card">
-    <p>Sessions are saved in <code>your-clone/magent\sessions\&lt;id&gt;.json</code> — <b>model conversation</b> (messages and tool results), workspace path, model, and permission. Your <b>project files</b> are always on disk in the workspace; session files do not replace them.</p>
-
-    <h3>When the session is saved</h3>
-    <ul>
-      <li>After each <b>completed</b> agent turn</li>
-      <li>When you <code>/exit</code> or <b>Ctrl+Q</b> (Textual)</li>
-      <li>Before <code>/new</code> (old session is written first)</li>
-    </ul>
-    <p>There is no <code>/save</code> command — use <b>Ctrl+Q</b> or <code>/exit</code> before closing the window if a turn just finished.</p>
-
-    <h3>Restart and continue</h3>
-    <p><code>run.bat -w "…"</code> alone always starts a <b>new</b> session. To pick up the previous chat for the model:</p>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>.\run.bat -w "E:\work\MySite" --resume a1b2c3d4e5f6</pre></div>
-    <p>Or inside the app: <code>/sessions</code> then <code>/resume a1b2c3d4e5f6</code> (session id also appears in the sidebar).</p>
-
-    <div class="table-wrap"><table>
-      <tr><th>Restored on resume</th><th>Not restored</th></tr>
-      <tr><td>Model memory of the chat (for the next prompt)</td><td>Visible chat log in the UI (starts empty)</td></tr>
-      <tr><td>Workspace, model, permission</td><td>A turn stopped mid-flight (e.g. long LM wait) — not saved</td></tr>
-      <tr><td>Files the agent already edited in the project</td><td><code>/history</code> list in a new window; use <code>/diff</code> / <code>backups\</code></td></tr>
-    </table></div>
-    <p class="note">After resume, say what to do next in plain language (e.g. <i>continue updating the docs</i>). Use <code>/diff</code> on risky paths before more edits.</p>
-
-    <h3>Commands</h3>
+    <p>Sessions stored in <code>your-clone/magent\sessions\*.json</code> — conversation + workspace path.</p>
     <div class="code"><button type="button" class="copy">Copy</button><pre>/sessions
 /resume a1b2c3d4e5f6
 /new</pre></div>
-    <p>Per-edit backups live under <code>your-clone/magent\backups\</code> (by workspace). Restore with <code>/rollback relative\path\file</code>.</p>
+    <p>Before overwriting files, the agent copies prior content to <code>backups\</code> and logs changes in <code>changes.jsonl</code> (survives restart). Restore with <code>/rollback relative\path\file</code>.</p>
+    <p><code>/model</code> or <code>/model sync</code> does <b>not</b> start a new task — press <b>Esc</b> if a turn is still running before switching models.</p>
   </div>
 
   <h2 class="section-title" id="git-memory">Git and memory</h2>
@@ -1235,7 +1197,8 @@ Run npm run build and report errors.</pre></div>
     <div class="table-wrap"><table>
       <tr><th>Problem</th><th>Fix</th></tr>
       <tr><td>Cannot reach LM Studio</td><td>Start local server in LM Studio; confirm <code>http://127.0.0.1:1234/v1/models</code> in browser.</td></tr>
-      <tr><td>Model chats but never uses tools</td><td>Switch to a tool-capable model; try Qwen Coder; check LM Studio tool-calling support.</td></tr>
+      <tr><td>Model chats but never uses tools</td><td><code>/doctor</code> for hints · use Qwen2.5-Coder (or similar) · avoid generic “uncensored” chat models in Agent mode.</td></tr>
+      <tr><td>Garbled status / schema spam</td><td>Model is not tool-calling — Esc, switch coder model, <code>/clear</code> if needed.</td></tr>
       <tr><td><code>Shell execution requires FULL ACCESS</code></td><td>Type <code>/permissions</code> until mode is <b>full</b>.</td></tr>
       <tr><td>Package install blocked</td><td>You denied the prompt, or command matched a blocked pattern — review and approve if intended.</td></tr>
       <tr><td>Path outside workspace</td><td>Pass paths relative to workspace; do not point tools at <code>C:\</code> outside project.</td></tr>

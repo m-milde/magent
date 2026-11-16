@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -14,9 +15,24 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 AGENT_STATE_DIR = APP_DIR / ".local-agent"
 
-LM_STUDIO_HOST = "http://127.0.0.1:1234"
+LM_STUDIO_HOST = os.environ.get("MAGENT_LM_STUDIO_HOST", "http://127.0.0.1:1234").rstrip("/")
 LM_STUDIO_BASE_URL = f"{LM_STUDIO_HOST}/v1"
-LM_STUDIO_API_KEY = "local-agent"
+LM_STUDIO_API_KEY = os.environ.get("MAGENT_LM_STUDIO_API_KEY", "local-agent")
+
+# Context window: chars cap (default) or optional token override; tool blobs shrink before message drops.
+CONTEXT_LIMIT_CHARS = int(os.environ.get("MAGENT_CONTEXT_LIMIT_CHARS", "120000"))
+CONTEXT_LIMIT_TOKENS: int | None = (
+    int(os.environ["MAGENT_CONTEXT_LIMIT_TOKENS"]) if os.environ.get("MAGENT_CONTEXT_LIMIT_TOKENS") else None
+)
+CONTEXT_TOOL_RESULT_MAX_CHARS = 6000
+CONTEXT_RESERVE_TOKENS = 4096  # headroom for reply + tools when sizing from LM Studio ctx
+CONTEXT_WARN_RATIO = 0.85
+
+# FULL permission: confirm every run_terminal unless user allowed exact command this session.
+SHELL_CONFIRM_EVERY = os.environ.get("MAGENT_SHELL_CONFIRM_EVERY", "1").lower() not in ("0", "false", "no")
+
+# Append static-web rules to system prompt only when workspace has index.html (shorter prompt otherwise).
+SYSTEM_PROMPT_WEB_RULES = True
 
 LLM_TIMEOUT_SEC = 300
 LLM_MAX_TOKENS = 8192
@@ -34,6 +50,10 @@ MAX_AGENT_ITERATIONS = 30
 MAX_QUEUED_PROMPTS = 3
 # When busy, show Interrupt vs Queue dialog (False = auto-queue like before).
 PROMPT_BUSY_CHOICE_DIALOG = True
+# Textual sidebar width (character columns) — drag the split rail to resize.
+TEXTUAL_SIDEBAR_WIDTH = 40
+TEXTUAL_SIDEBAR_WIDTH_MIN = 24
+TEXTUAL_SIDEBAR_WIDTH_MAX = 76
 AUTO_ANALYZE_ON_START = True
 
 # Phase A: block turn completion until edited files pass validate_syntax (when a checker exists).
@@ -69,8 +89,16 @@ BUILTIN_WEB_SMOKE_SCREENSHOTS = True
 BUILTIN_WEB_SMOKE_VISION_REVIEW = True
 # If current model is not a VLM, skip vision review instead of failing the turn.
 BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM = True
+# Cap wait for optional smoke vision QA (text models should skip via model_supports_vision).
+BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC = 120
+# Longest side of smoke PNGs sent to the vision model (reduces VRAM/time on small GPUs).
+BUILTIN_WEB_SMOKE_VISION_MAX_EDGE = 960
 # Programmatic contrast checks (getComputedStyle) in light + dark after toggle.
 BUILTIN_WEB_SMOKE_CONTRAST = True
+# Report smoke/contrast issues when the main task is done; ask before sending the model to fix.
+SMOKE_GATE_ASK_BEFORE_FIX = True
+# If ask is off: only auto-retry when the user message looks like a fix/theme/visual task.
+SMOKE_GATE_SCOPE_STRICT = True
 
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
 _TH = "think"

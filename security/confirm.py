@@ -8,10 +8,18 @@ from __future__ import annotations
 import json
 import re
 
+from config import SHELL_CONFIRM_EVERY
 from security.package_install import format_package_install_prompt, parse_install_command
+from security.permissions import can_run_shell
 
 
-def tool_needs_confirmation(name: str, arguments_json: str) -> tuple[bool, str, object | None]:
+def tool_needs_confirmation(
+    name: str,
+    arguments_json: str,
+    *,
+    permission=None,
+    allowed_shell_commands: frozenset[str] | set[str] | None = None,
+) -> tuple[bool, str, object | None]:
     """Return (needs_confirm, human-readable reason, optional PackageInstallRequest)."""
     try:
         args = json.loads(arguments_json) if arguments_json else {}
@@ -34,16 +42,32 @@ def tool_needs_confirmation(name: str, arguments_json: str) -> tuple[bool, str, 
             r"\bpnpm\s+add\b",
             r"remove-item\s+.+\s+-recurse",
             r"\brm\s+-rf\b",
+            r"\brm\s+-\w*f\w*\s+",
+            r"find\s+.+\s+-delete",
+            r"\bsudo\b",
+            r"\bmkfs\b",
+            r"\bdd\s+if=",
+            r"shutil\.rmtree",
+            r"os\.remove\s*\(",
             r"\bdel\s+/[fs]",
             r"\bformat\b",
             r"git\s+push",
             r"git\s+reset\s+--hard",
+            r"curl\s+.+\|\s*sh",
         ]
         for pat in risky:
             if re.search(pat, lower):
                 return True, f"Shell command may be destructive or install packages:\n{cmd}", None
         if len(cmd) > 400:
             return True, "Long shell command", None
+        if (
+            SHELL_CONFIRM_EVERY
+            and permission is not None
+            and can_run_shell(permission)
+            and cmd
+            and (allowed_shell_commands is None or cmd not in allowed_shell_commands)
+        ):
+            return True, f"Run shell command in workspace?\n{cmd}\n(Allow once — same command skips confirm this session.)", None
         return False, "", None
 
     if name == "git_commit":

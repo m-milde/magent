@@ -33,6 +33,15 @@ from core.text_sanitize import inside_think_block, strip_think_blocks
 LiveHook = Callable[[str, StreamProgress], None] | None
 
 
+def _looks_like_tool_schema_spam(text: str) -> bool:
+    """Models weak on function-calling sometimes stream JSON schema noise as plain text."""
+    if text.count('"') < 12:
+        return False
+    low = text.lower()
+    hits = sum(1 for k in ('"description"', '"string"', '"type"', '"properties"') if k in low)
+    return hits >= 2 and ('"description"' in low or '"properties"' in low)
+
+
 def live_preview_text(buffer: str, *, max_chars: int = 120) -> str:
     """Short status line from partial assistant output."""
     if not buffer:
@@ -42,6 +51,8 @@ def live_preview_text(buffer: str, *, max_chars: int = 120) -> str:
     visible = strip_think_blocks(buffer).strip()
     if not visible:
         return "Composing response…"
+    if _looks_like_tool_schema_spam(visible):
+        return "Invalid tool output (model not using tool API — try Qwen Coder or Esc)"
     one_line = " ".join(visible.split())
     if len(one_line) > max_chars:
         return one_line[: max_chars - 1] + "…"

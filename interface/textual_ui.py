@@ -366,5 +366,5 @@ class TextualAgentUI:
             f"[{c}]/exit[/]\n\n"
             f"[{d}]Copy: transcript → drag → Ctrl+C (Ctrl+Shift+A = all). "
             f"Esc stop · Ctrl+Shift+Q or /exit quit (Ctrl+Q often goes to VS Code). "
-            f"F2 screenshot · F1 help[/]\n"
+            f"F3 sidebar drag/collapse · F2 screenshot · F1 help[/]\n"
         )

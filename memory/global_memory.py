@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from config import AGENT_STATE_DIR
 
 GLOBAL_FILE = AGENT_STATE_DIR / "global_memory.md"
