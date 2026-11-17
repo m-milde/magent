@@ -59,7 +59,18 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
         ui.user_input_echo(line)
         images = list(session.pending_images)
         session.pending_images.clear()
-        run = session.run_turn(line, ui, image_paths=images)
+        try:
+            run = session.run_turn(line, ui, image_paths=images)
+        except Exception as exc:
+            from core.execution_loop import AgentRunResult
+            from core.turn_repair import repair_orphan_tool_calls
+
+            try:
+                session.messages = repair_orphan_tool_calls(session.messages)
+            except Exception:
+                pass
+            run = AgentRunResult(False, error=str(exc))
+            ui.error(f"Unexpected agent error: {exc}")
         if session.persist(last_user_preview=line, run=run):
             ui.status(
                 "Session transcript rolled back — failed turn would have wiped chat history."

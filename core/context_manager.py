@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from core.turn_repair import repair_orphan_tool_calls
+
 from config import (
     CONTEXT_LIMIT_CHARS,
     CONTEXT_LIMIT_TOKENS,
@@ -150,9 +152,9 @@ def _shrink_json_payload(parsed: Any, limit: int) -> str:
 
     keys = [k for k in obj.keys() if k != "_truncated"]
     stub: dict[str, Any] = {"_truncated": True, "keys": keys[:12]}
-    for keep_key in ("path", "command", "name"):
+    for keep_key in ("path", "command", "name", "success"):
         val = obj.get(keep_key)
-        if isinstance(val, str) and len(val) <= 180:
+        if val is not None and (not isinstance(val, str) or len(val) <= 180):
             stub[keep_key] = val
     dumped = json.dumps(stub, ensure_ascii=False)
     if len(dumped) <= limit:
@@ -315,6 +317,7 @@ def trim_context(
     inside those strings makes LM Studio return HTTP 500.
     """
     limit = max_chars if max_chars is not None else effective_context_char_limit(model_id)
+    messages = repair_orphan_tool_calls(messages)
     messages = [_repair_message_tool_args(m) if m.get("tool_calls") else m for m in messages]
     messages = _shrink_stale_payloads(messages)
     before = estimate_message_chars(messages)

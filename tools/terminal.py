@@ -10,10 +10,11 @@ import subprocess
 from pathlib import Path
 
 from config import PermissionMode
+from core.shell_runtime import run_shell_command
 from security.permissions import can_run_shell
 
 BLOCKED_PATTERNS = [
-    re.compile(r"\bformat\b", re.I),
+    re.compile(r"(?:^|[;&|]\s*)format(?:\s|$)", re.I),
     re.compile(r"diskpart", re.I),
     re.compile(r"remove-item\s+[a-z]:\\", re.I),
     re.compile(r"\brmdir\s+/s\s+[a-z]:\\", re.I),
@@ -53,16 +54,11 @@ def tool_run_terminal(
     reason = _blocked(command)
     if reason:
         return {"success": False, "error": reason}
-    cwd = workspace.resolve()
     try:
-        completed = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(5, min(timeout_sec, 600)),
+        completed = run_shell_command(
+            workspace,
+            command,
+            timeout_sec=max(5, min(timeout_sec, 600)),
         )
     except subprocess.TimeoutExpired:
         return {"success": False, "error": f"Command timed out after {timeout_sec}s", "command": command}

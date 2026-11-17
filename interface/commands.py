@@ -97,6 +97,10 @@ def handle_slash_command(
         session.messages = rec.messages or []
         session._hydrate_token_totals()
         _rebuild_messages(session)
+        if session.permission == PermissionMode.FULL:
+            ui.status(
+                "Resumed session had FULL access — use /permissions edit if that was not intended."
+            )
         ui.status(f"Resumed session {rec.id} — verify workspace state before destructive work.")
         return CommandResult(True)
 
@@ -205,10 +209,12 @@ def handle_slash_command(
         ui.status("Syntax toolchain:")
         for line in toolchain_status_lines():
             ui.status(f"  {line}")
+        from config import LLM_TIMEOUT_SEC
         from core.context_manager import doctor_context_lines
         from core.model_health import doctor_model_lines
 
         session.trim_messages()
+        ui.status(f"LM Studio HTTP timeout: {LLM_TIMEOUT_SEC}s (MAGENT_LLM_TIMEOUT_SEC).")
         for line in doctor_context_lines(session.messages):
             ui.status(line)
         for line in doctor_model_lines(session.model_id):

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from config import PermissionMode
+from core.shell_runtime import shell_name
 from security.backups import BackupStore
 from tools import filesystem as fs_tools
 from tools import git as git_tools
@@ -255,7 +256,9 @@ def _build_tool_schemas() -> list[dict]:
             "type": "function",
             "function": {
                 "name": "run_terminal",
-                "description": "Run a PowerShell command in the workspace directory. Requires FULL ACCESS.",
+                "description": (
+                    f"Run a {shell_name()} command in the workspace directory. Requires FULL ACCESS."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {

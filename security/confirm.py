@@ -11,6 +11,7 @@ import re
 from config import SHELL_CONFIRM_EVERY
 from security.package_install import format_package_install_prompt, parse_install_command
 from security.permissions import can_run_shell
+from security.protected_paths import protected_path_reason
 
 
 def tool_needs_confirmation(
@@ -25,6 +26,12 @@ def tool_needs_confirmation(
         args = json.loads(arguments_json) if arguments_json else {}
     except json.JSONDecodeError:
         return True, "Malformed tool arguments", None
+
+    if name in ("write_file", "edit_file", "delete_file"):
+        path = str(args.get("path", "") or "")
+        reason = protected_path_reason(path)
+        if reason:
+            return True, reason, None
 
     if name == "delete_file":
         return True, f"Delete file: {args.get('path', '?')}", None
@@ -50,7 +57,7 @@ def tool_needs_confirmation(
             r"shutil\.rmtree",
             r"os\.remove\s*\(",
             r"\bdel\s+/[fs]",
-            r"\bformat\b",
+            r"(?:^|[;&|]\s*)format(?:\s|$)",
             r"git\s+push",
             r"git\s+reset\s+--hard",
             r"curl\s+.+\|\s*sh",

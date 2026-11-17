@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from config import APP_DIR
+from config import APP_DIR, BACKUP_RETENTION_DIRS
 
 CHANGES_LOG = "changes.jsonl"
 
@@ -36,6 +36,7 @@ class BackupStore:
     workspace: Path
     root: Path = field(init=False)
     changes: list[ChangeRecord] = field(default_factory=list)
+    _seq: int = field(default=0, repr=False)
 
     def __post_init__(self) -> None:
         key = _workspace_key(self.workspace)
@@ -82,14 +83,42 @@ class BackupStore:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def _stamp(self) -> str:
-        return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        self._seq += 1
+        base = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+        return f"{base}_{self._seq}"
 
-    def backup_before_write(self, target: Path, relative_path: str, operation: str) -> Path | None:
+    def _prune_old_backup_dirs(self) -> None:
+        dirs = sorted(
+            (p for p in self.root.iterdir() if p.is_dir()),
+            key=lambda p: p.name,
+        )
+        while len(dirs) > max(10, BACKUP_RETENTION_DIRS):
+            old = dirs.pop(0)
+            shutil.rmtree(old, ignore_errors=True)
+
+    def backup_before_write(
+        self,
+        target: Path,
+        relative_path: str,
+        operation: str,
+        *,
+        created: bool = False,
+    ) -> Path | None:
         """Copy existing file into backups tree; return backup path or None if new file."""
-        if not target.is_file():
-            return None
         dest_dir = self.root / self._stamp()
         dest_dir.mkdir(parents=True, exist_ok=True)
+        self._prune_old_backup_dirs()
+        rel = relative_path.replace("\\", "/")
+        if created or not target.is_file():
+            rec = ChangeRecord(
+                relative_path=rel,
+                backup_file=Path(""),
+                timestamp=dest_dir.name,
+                operation="created_file",
+            )
+            self.changes.append(rec)
+            self._append_changes_log(rec)
+            return None
         safe_name = relative_path.replace("\\", "__").replace("/", "__")
         backup_path = dest_dir / safe_name
         backup_path.parent.mkdir(parents=True, exist_ok=True)
@@ -113,12 +142,22 @@ class BackupStore:
 
     def rollback(self, relative_path: str) -> dict:
         rec = self.latest_for(relative_path)
-        if not rec or not rec.backup_file.is_file():
+        if not rec:
             return {"success": False, "error": f"No backup for {relative_path}"}
-        target = self.workspace / relative_path
+        rel = relative_path.replace("\\", "/")
+        target = self.workspace / rel
+        if rec.operation == "created_file":
+            if target.is_file():
+                try:
+                    target.unlink()
+                except OSError as exc:
+                    return {"success": False, "error": str(exc)}
+            return {"success": True, "path": rel, "removed_created_file": True}
+        if not rec.backup_file.is_file():
+            return {"success": False, "error": f"No backup file for {relative_path}"}
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(rec.backup_file, target)
-        return {"success": True, "path": relative_path, "restored_from": str(rec.backup_file)}
+        return {"success": True, "path": rel, "restored_from": str(rec.backup_file)}
 
     def diff_against_backup(
         self,

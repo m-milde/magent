@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from config import PermissionMode, SYSTEM_PROMPT_WEB_RULES
+from core.shell_runtime import shell_name
 from memory.global_memory import load_global_memory
 from memory.project_memory import load_project_memory_summary
 from security.permissions import mode_label
@@ -72,7 +73,7 @@ def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
 
 Workspace root: {ws}
 Permission: {mode_label(permission)}
-Shell: run_terminal only works when user sets FULL ACCESS via /permissions.
+Shell: run_terminal ({shell_name()}) only works when user sets FULL ACCESS via /permissions.
 
 Rules:
 - One user message can span many tool steps: keep calling tools until the task is done or blocked.

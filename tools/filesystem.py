@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
-from config import PermissionMode
+from config import PermissionMode, TOOL_READ_FILE_MAX_CHARS
 from security.backups import BackupStore
 from security.permissions import can_write
 from security.workspace_guard import resolve_in_workspace
@@ -20,6 +21,28 @@ MAX_LIST_ENTRIES = 200
 
 def _normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _detect_newline(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def _atomic_write_text(path: Path, text: str, *, newline: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = text.replace("\n", newline) if newline == "\r\n" else text
+    fd, tmp = tempfile.mkstemp(
+        prefix=".magent_", suffix=path.suffix, dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(payload)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _edit_context_hint(full_text: str, old_string: str, *, max_lines: int = 8) -> str:
@@ -140,6 +163,12 @@ def tool_read_file(
         content = "\n".join(slice_lines)
         if e < total_lines or s > 1:
             content += "\n"
+    if len(content) > TOOL_READ_FILE_MAX_CHARS:
+        head = content[: TOOL_READ_FILE_MAX_CHARS // 2]
+        tail = content[-(TOOL_READ_FILE_MAX_CHARS // 4) :]
+        content = (
+            f"{head}\n…[{len(content) - len(head) - len(tail)} chars omitted]…\n{tail}"
+        )
     meta: dict = {
         "path": path,
         "size": size,
@@ -150,6 +179,11 @@ def tool_read_file(
     }
     if s > 1 or e < total_lines:
         meta["partial"] = True
+    if meta.get("content") and len(meta["content"]) >= TOOL_READ_FILE_MAX_CHARS - 32:
+        meta["truncated_for_context"] = True
+        meta["hint"] = (
+            f"Use read_file with start_line/end_line on {path!r} for a smaller slice."
+        )
     return _ok(meta)
 
 
@@ -168,11 +202,11 @@ def tool_write_file(
         return _err(str(e))
     rel = path.replace("\\", "/")
     backup_path = None
+    created = not target.is_file()
     if backups:
-        backup_path = backups.backup_before_write(target, rel, "write_file")
+        backup_path = backups.backup_before_write(target, rel, "write_file", created=created)
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8", newline="\n")
+        _atomic_write_text(target, content, newline="\n")
         written = len(content.encode("utf-8"))
     except OSError as e:
         return _err(str(e))
@@ -201,11 +235,12 @@ def tool_edit_file(
         return _err(f"Not a file: {path}")
     rel = path.replace("\\", "/")
     if backups:
-        backups.backup_before_write(target, rel, "edit_file")
+        backups.backup_before_write(target, rel, "edit_file", created=False)
     try:
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return _err(str(e))
+    newline = _detect_newline(text)
     text_n = _normalize_newlines(text)
     old_n = _normalize_newlines(old_string)
     new_n = _normalize_newlines(new_string)
@@ -213,13 +248,9 @@ def tool_edit_file(
     if old_n in text_n:
         source, needle, replacement = text_n, old_n, new_n
     else:
-        text_s, old_s, new_s = _rstrip_lines(text_n), _rstrip_lines(old_n), _rstrip_lines(new_n)
-        if old_s and old_s in text_s:
-            source, needle, replacement = text_s, old_s, new_s
-            applied_as = "edit_file_rstrip"
-        elif looks_like_full_file_rewrite(old_n, new_n, text_n):
+        if looks_like_full_file_rewrite(old_n, new_n, text_n):
             try:
-                target.write_text(new_n, encoding="utf-8", newline="\n")
+                _atomic_write_text(target, new_n, newline=newline)
             except OSError as e:
                 return _err(str(e))
             return _ok(
@@ -247,9 +278,17 @@ def tool_edit_file(
                 context_excerpt=hint,
                 path=path,
             )
+    occurrences = source.count(needle)
+    if occurrences == 0:
+        return _err("old_string not found after normalization.", path=path)
+    if occurrences > 1 and not replace_all:
+        return _err(
+            f"old_string matches {occurrences} places — use a more unique snippet or replace_all=true.",
+            path=path,
+        )
     if replace_all:
         updated = source.replace(needle, replacement)
-        count = source.count(needle)
+        count = occurrences
     else:
         updated = source.replace(needle, replacement, 1)
         count = 1
@@ -262,7 +301,7 @@ def tool_edit_file(
             no_op=True,
         )
     try:
-        target.write_text(updated, encoding="utf-8", newline="\n")
+        _atomic_write_text(target, updated, newline=newline)
     except OSError as e:
         return _err(str(e))
     out: dict = {"path": path, "replacements": count}

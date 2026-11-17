@@ -37,7 +37,11 @@ SHELL_CONFIRM_EVERY = os.environ.get("MAGENT_SHELL_CONFIRM_EVERY", "1").lower() 
 # Append static-web rules to system prompt only when workspace has index.html (shorter prompt otherwise).
 SYSTEM_PROMPT_WEB_RULES = True
 
-LLM_TIMEOUT_SEC = 300
+LLM_TIMEOUT_SEC = int(os.environ.get("MAGENT_LLM_TIMEOUT_SEC", "900"))
+# Max chars of file body returned from read_file (keeps next LM Studio call responsive).
+TOOL_READ_FILE_MAX_CHARS = int(os.environ.get("MAGENT_READ_FILE_MAX_CHARS", "4000"))
+# Keep newest N backup timestamp folders per workspace; older dirs are pruned on write.
+BACKUP_RETENTION_DIRS = int(os.environ.get("MAGENT_BACKUP_RETENTION", "120"))
 LLM_MAX_TOKENS = 8192
 LLM_TEMPERATURE = 0.3
 # Stream completions into the status bar + chat (falls back if LM Studio rejects stream+tools).

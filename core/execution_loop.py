@@ -16,6 +16,7 @@ from typing import Any
 from openai import OpenAI
 
 from config import (
+    LLM_TIMEOUT_SEC,
     LM_STUDIO_API_KEY,
     LM_STUDIO_BASE_URL,
     MAX_AGENT_ITERATIONS,
@@ -42,6 +43,8 @@ from config import (
 from core.llm_chat import complete_chat
 from core import lmstudio
 from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
+from core.llm_errors import friendly_llm_error
+from core.turn_repair import cap_tool_result, repair_orphan_tool_calls
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import build_system_prompt_for_turn
 from core.turn_integrity import (
@@ -200,7 +203,11 @@ class AgentSession:
     _turn_messages_backup: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
-        self.client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600)
+        self.client = OpenAI(
+            base_url=LM_STUDIO_BASE_URL,
+            api_key=LM_STUDIO_API_KEY,
+            timeout=LLM_TIMEOUT_SEC,
+        )
         self.cancel_event = threading.Event()
         self.backups = BackupStore(self.workspace)
         self._hydrate_token_totals()
@@ -241,7 +248,9 @@ class AgentSession:
     def _ensure_client(self) -> None:
         if self._client_closed:
             self.client = OpenAI(
-                base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600
+                base_url=LM_STUDIO_BASE_URL,
+                api_key=LM_STUDIO_API_KEY,
+                timeout=LLM_TIMEOUT_SEC,
             )
             self._client_closed = False
         if not self.messages:
@@ -422,6 +431,7 @@ class AgentSession:
         final_text = ""
         auto_continues = 0
         syntax_gate_retries = 0
+        web_smoke_gate_retries = 0
         verify_gate_retries = 0
         work_claim_retries = 0
         touched_paths: set[str] = set()
@@ -467,6 +477,7 @@ class AgentSession:
                         should_cancel=self.cancel_event.is_set,
                     )
                     if self.cancel_event.is_set():
+                        self.messages = repair_orphan_tool_calls(self.messages)
                         return AgentRunResult(
                             False,
                             assistant_text=final_text,
@@ -489,6 +500,7 @@ class AgentSession:
                     if not llm_err and message is not None:
                         self._note_llm_usage(ui, llm_progress)
                     if self.cancel_event.is_set() or llm_err == "Cancelled":
+                        self.messages = repair_orphan_tool_calls(self.messages)
                         return AgentRunResult(
                             False,
                             assistant_text=final_text,
@@ -496,7 +508,12 @@ class AgentSession:
                             error="Turn cancelled.",
                         )
                     if llm_err:
-                        return AgentRunResult(False, error=llm_err, iterations=iteration)
+                        self.messages = repair_orphan_tool_calls(self.messages)
+                        return AgentRunResult(
+                            False,
+                            error=friendly_llm_error(llm_err),
+                            iterations=iteration,
+                        )
                 finally:
                     stop_heartbeat.set()
                     ui.llm_wait_end()
@@ -599,7 +616,7 @@ class AgentSession:
                             if tool_path:
                                 run_label += f" → {tool_path}"
                             ui.activity_note(f"{run_label}…")
-                            result = execute_tool(name, args, ctx)
+                            result = cap_tool_result(name, execute_tool(name, args, ctx))
                             if (
                                 name == "run_terminal"
                                 and PROMPT_FOR_FULL_SHELL
@@ -620,25 +637,31 @@ class AgentSession:
                                     "Allow to run once in your workspace?"
                                 )
                                 ui.activity_note("Shell blocked — waiting for your FULL approval…")
-                                if ui.confirm_action(body):
-                                    saved_perm = self.permission
-                                    self.permission = PermissionMode.FULL
-                                    self.refresh_system_prompt()
-                                    full_ctx = ToolContext(
-                                        workspace=self.workspace,
-                                        permission=PermissionMode.FULL,
-                                        backups=self.backups,
-                                        ask_only=self.ask_mode,
-                                    )
-                                    result = execute_tool(name, args, full_ctx)
+                                saved_perm = self.permission
+                                try:
+                                    if ui.confirm_action(body):
+                                        self.permission = PermissionMode.FULL
+                                        self.refresh_system_prompt()
+                                        full_ctx = ToolContext(
+                                            workspace=self.workspace,
+                                            permission=PermissionMode.FULL,
+                                            backups=self.backups,
+                                            ask_only=self.ask_mode,
+                                        )
+                                        result = cap_tool_result(
+                                            name, execute_tool(name, args, full_ctx)
+                                        )
+                                        ui.activity_note(
+                                            "Shell command finished (permission restored)."
+                                        )
+                                    else:
+                                        result = {
+                                            "success": False,
+                                            "error": "Shell denied — FULL access not approved.",
+                                        }
+                                finally:
                                     self.permission = saved_perm
                                     self.refresh_system_prompt()
-                                    ui.activity_note("Shell command finished (permission restored).")
-                                else:
-                                    result = {
-                                        "success": False,
-                                        "error": "Shell denied — FULL access not approved.",
-                                    }
                         if name in EDIT_TOUCH_TOOLS:
                             rel_path = None
                             try:
@@ -798,20 +821,20 @@ class AgentSession:
                             not SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
                         ):
                             user_fix = True
-                        if user_fix and verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
-                            verify_gate_retries += 1
+                        if user_fix and web_smoke_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                            web_smoke_gate_retries += 1
                             ui.status(
                                 "Web smoke — asking model to fix reported issues…"
                             )
                             ui.activity_note(
-                                f"Web smoke retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
+                                f"Web smoke retry {web_smoke_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
                             )
                             push_guidance(
                                 self.messages, builtin_web_smoke_nudge_message(web_smoke)
                             )
                             self.trim_messages(ui)
                             continue
-                        if user_fix and verify_gate_retries >= VERIFY_GATE_MAX_RETRIES:
+                        if user_fix and web_smoke_gate_retries >= VERIFY_GATE_MAX_RETRIES:
                             self.persist(last_user_preview=user_text)
                             return AgentRunResult(
                                 False,
@@ -1128,7 +1151,10 @@ class AgentSession:
             if self.cancel_event.is_set() or llm_err == "Cancelled":
                 return AgentRunResult(False, error="Turn cancelled.", iterations=1)
             if llm_err:
-                return AgentRunResult(False, error=llm_err, iterations=1)
+                self.messages = repair_orphan_tool_calls(self.messages)
+                return AgentRunResult(
+                    False, error=friendly_llm_error(llm_err), iterations=1
+                )
         finally:
             ui.llm_wait_end()
             ui.end_turn_activity()

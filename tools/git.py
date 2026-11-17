@@ -83,7 +83,19 @@ def tool_git_commit(workspace: Path, message: str, permission: PermissionMode) -
     status = _git(workspace, "status", "--porcelain")
     if not (status.stdout or "").strip():
         return {"success": False, "error": "Nothing to commit (clean working tree)."}
-    add = _git(workspace, "add", "-A")
+    paths: list[str] = []
+    for line in (status.stdout or "").splitlines():
+        line = line.rstrip()
+        if len(line) < 4:
+            continue
+        entry = line[3:].strip()
+        if " -> " in entry:
+            entry = entry.split(" -> ", 1)[1].strip()
+        if entry:
+            paths.append(entry)
+    if not paths:
+        return {"success": False, "error": "Nothing to commit (no changed paths)."}
+    add = _git(workspace, "add", "--", *paths[:200])
     if add.returncode != 0:
         return {"success": False, "error": add.stderr or add.stdout or "git add failed"}
     commit = _git(workspace, "commit", "-m", message.strip())

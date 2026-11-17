@@ -252,7 +252,13 @@ def _llm_refine_memory(workspace: Path, model_id: str, facts: dict[str, Any]) ->
 
     from config import LM_STUDIO_API_KEY, LM_STUDIO_BASE_URL
 
-    client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600)
+    from config import LLM_TIMEOUT_SEC
+
+    client = OpenAI(
+        base_url=LM_STUDIO_BASE_URL,
+        api_key=LM_STUDIO_API_KEY,
+        timeout=LLM_TIMEOUT_SEC,
+    )
     payload = json.dumps(
         {
             "top_level": facts.get("top_level"),

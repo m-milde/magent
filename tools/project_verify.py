@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -110,6 +111,10 @@ def load_verify_hooks(workspace: Path) -> tuple[list[VerifyHook], str | None]:
 def _rel_match(pattern: str, rel_path: str) -> bool:
     norm = rel_path.replace("\\", "/").lstrip("./")
     pat = pattern.replace("\\", "/")
+    if fnmatch.fnmatch(norm, pat):
+        return True
+    if "**" in pat and fnmatch.fnmatch(norm, pat.replace("**", "*")):
+        return True
     return PurePosixPath(norm).match(pat)
 
 

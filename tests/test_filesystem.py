@@ -60,7 +60,7 @@ class FilesystemToolTests(unittest.TestCase):
         text = (self.ws / "index.html").read_text(encoding="utf-8")
         self.assertIn("spinner css", text)
 
-    def test_edit_trailing_whitespace_match(self) -> None:
+    def test_edit_requires_exact_whitespace_match(self) -> None:
         fs.tool_write_file(
             self.ws, "a.css", ".x { color: red; }  \n", PermissionMode.EDIT, self.backups
         )
@@ -73,7 +73,17 @@ class FilesystemToolTests(unittest.TestCase):
             False,
             self.backups,
         )
-        self.assertTrue(r["success"], r)
+        self.assertFalse(r["success"])
+        r2 = fs.tool_edit_file(
+            self.ws,
+            "a.css",
+            ".x { color: red; }  ",
+            ".x { color: blue; }  ",
+            PermissionMode.EDIT,
+            False,
+            self.backups,
+        )
+        self.assertTrue(r2["success"], r2)
         self.assertIn("blue", (self.ws / "a.css").read_text(encoding="utf-8"))
 
     def test_read_file_line_range(self) -> None:

@@ -31,7 +31,8 @@ from config import (
     TEXTUAL_SIDEBAR_WIDTH_MIN,
     PermissionMode,
 )
-from core.execution_loop import AgentSession
+from core.execution_loop import AgentRunResult, AgentSession
+from core.turn_repair import repair_orphan_tool_calls
 from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
 from interface.commands import CommandResult, handle_slash_command
 from interface.textual_ui import TextualAgentUI
@@ -855,7 +856,16 @@ class MAgentApp(App[None]):
         if images:
             self.call_from_thread(self._sync_sidebar_from_session)
         ui.user_input_echo(line)
-        run = self.session.run_turn(line, ui, image_paths=images)
+        try:
+            run = self.session.run_turn(line, ui, image_paths=images)
+        except Exception as exc:
+            run = None
+            ui.error(f"Unexpected agent error: {exc}")
+            try:
+                self.session.messages = repair_orphan_tool_calls(self.session.messages)
+            except Exception:
+                pass
+            run = AgentRunResult(False, error=str(exc))
         if self.session.persist(last_user_preview=line, run=run):
             ui.activity_note(
                 "Session transcript rolled back — a failed turn had trimmed history too aggressively."
