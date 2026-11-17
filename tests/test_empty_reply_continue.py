@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import unittest
 
-from core.execution_loop import empty_reply_should_auto_continue
+from core.execution_loop import (
+    empty_reply_should_auto_continue,
+    identical_tool_call_should_stop,
+    push_guidance,
+    tool_call_signature,
+)
 
 
 class EmptyReplyContinueTests(unittest.TestCase):
@@ -33,6 +38,30 @@ class EmptyReplyContinueTests(unittest.TestCase):
                 iteration=1, user_text="what does this repo do?", ask_mode=False
             )
         )
+
+    def test_identical_tool_call_stops_on_third(self) -> None:
+        self.assertFalse(identical_tool_call_should_stop(1))
+        self.assertFalse(identical_tool_call_should_stop(2))
+        self.assertTrue(identical_tool_call_should_stop(3))
+
+    def test_tool_signature_ignores_json_spacing(self) -> None:
+        a = tool_call_signature("read_file", '{"path": "a"}')
+        b = tool_call_signature("read_file", '{ "path" : "a" }')
+        self.assertEqual(a, b)
+
+    def test_guidance_replaces_previous_nudge(self) -> None:
+        messages = [
+            {"role": "user", "content": "fix the page"},
+            {
+                "role": "user",
+                "content": "Syntax verification blocked finishing this turn. old details",
+            },
+        ]
+        push_guidance(messages, "Syntax verification blocked finishing this turn. new details")
+        self.assertEqual(len(messages), 2)
+        self.assertIn("new details", messages[-1]["content"])
+        push_guidance(messages, "Built-in browser smoke found a contrast issue.")
+        self.assertEqual(len(messages), 2)
 
 
 if __name__ == "__main__":

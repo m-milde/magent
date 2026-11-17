@@ -42,6 +42,40 @@ class FilesystemToolTests(unittest.TestCase):
         )
         self.assertFalse(r["success"])
 
+    def test_edit_full_file_rewrite_fallback(self) -> None:
+        html = "<!DOCTYPE html>\n<html><body>old</body></html>\n"
+        fs.tool_write_file(self.ws, "index.html", html, PermissionMode.EDIT, self.backups)
+        new = "<!DOCTYPE html>\n<html><body>spinner css</body></html>\n"
+        r = fs.tool_edit_file(
+            self.ws,
+            "index.html",
+            html.replace("old", "MISSING"),
+            new,
+            PermissionMode.EDIT,
+            False,
+            self.backups,
+        )
+        self.assertTrue(r["success"], r)
+        self.assertEqual(r.get("applied_as"), "write_file")
+        text = (self.ws / "index.html").read_text(encoding="utf-8")
+        self.assertIn("spinner css", text)
+
+    def test_edit_trailing_whitespace_match(self) -> None:
+        fs.tool_write_file(
+            self.ws, "a.css", ".x { color: red; }  \n", PermissionMode.EDIT, self.backups
+        )
+        r = fs.tool_edit_file(
+            self.ws,
+            "a.css",
+            ".x { color: red; }\n",
+            ".x { color: blue; }\n",
+            PermissionMode.EDIT,
+            False,
+            self.backups,
+        )
+        self.assertTrue(r["success"], r)
+        self.assertIn("blue", (self.ws / "a.css").read_text(encoding="utf-8"))
+
     def test_read_file_line_range(self) -> None:
         fs.tool_write_file(
             self.ws,

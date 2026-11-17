@@ -39,6 +39,29 @@ def _edit_context_hint(full_text: str, old_string: str, *, max_lines: int = 8) -
     return "\n".join(numbered) if numbered else "(empty file)"
 
 
+def _rstrip_lines(text: str) -> str:
+    return "\n".join(line.rstrip() for line in text.split("\n"))
+
+
+_FULL_DOC_PREFIXES = ("<!doctype", "<html", "<?xml")
+
+
+def looks_like_full_file_rewrite(old: str, new: str, file_text: str) -> bool:
+    """True when the model is replacing most/all of a file via edit_file."""
+    new_s = new.strip()
+    if len(new_s) < 40:
+        return False
+    flen = max(len(file_text), 1)
+    if len(old) >= int(0.65 * flen) and len(new_s) >= int(0.4 * flen):
+        return True
+    head = new_s[:80].lower()
+    if any(head.startswith(p) for p in _FULL_DOC_PREFIXES) and len(new_s) >= min(
+        400, int(0.5 * flen)
+    ):
+        return True
+    return False
+
+
 def _ok(data: dict) -> dict:
     return {"success": True, **data}
 
@@ -186,20 +209,51 @@ def tool_edit_file(
     text_n = _normalize_newlines(text)
     old_n = _normalize_newlines(old_string)
     new_n = _normalize_newlines(new_string)
-    if old_n not in text_n:
-        hint = _edit_context_hint(text_n, old_n)
-        return _err(
-            "old_string not found in file — copy exact text from read_file (whitespace/line endings matter).",
-            context_excerpt=hint,
-            path=path,
-        )
-    if replace_all:
-        updated = text_n.replace(old_n, new_n)
-        count = text_n.count(old_n)
+    applied_as = "edit_file"
+    if old_n in text_n:
+        source, needle, replacement = text_n, old_n, new_n
     else:
-        updated = text_n.replace(old_n, new_n, 1)
+        text_s, old_s, new_s = _rstrip_lines(text_n), _rstrip_lines(old_n), _rstrip_lines(new_n)
+        if old_s and old_s in text_s:
+            source, needle, replacement = text_s, old_s, new_s
+            applied_as = "edit_file_rstrip"
+        elif looks_like_full_file_rewrite(old_n, new_n, text_n):
+            try:
+                target.write_text(new_n, encoding="utf-8", newline="\n")
+            except OSError as e:
+                return _err(str(e))
+            return _ok(
+                {
+                    "path": path,
+                    "replacements": 1,
+                    "applied_as": "write_file",
+                    "note": (
+                        "old_string did not match; applied new_string as a full-file write. "
+                        "For whole-file changes prefer write_file next time."
+                    ),
+                }
+            )
+        else:
+            hint = _edit_context_hint(text_n, old_n)
+            extra = ""
+            if len(old_n) > 800:
+                extra = (
+                    " old_string is very long — for a whole-file change use write_file "
+                    "with the complete new content instead of edit_file."
+                )
+            return _err(
+                "old_string not found in file — copy a short unique snippet from "
+                f"read_file (whitespace/line endings matter).{extra}",
+                context_excerpt=hint,
+                path=path,
+            )
+    if replace_all:
+        updated = source.replace(needle, replacement)
+        count = source.count(needle)
+    else:
+        updated = source.replace(needle, replacement, 1)
         count = 1
-    if updated == text_n:
+    if updated == source:
         return _err(
             "edit_file made no change (new_string equals old_string). "
             "The file already matches new_string — read_file to confirm, then change a different "
@@ -211,7 +265,10 @@ def tool_edit_file(
         target.write_text(updated, encoding="utf-8", newline="\n")
     except OSError as e:
         return _err(str(e))
-    return _ok({"path": path, "replacements": count})
+    out: dict = {"path": path, "replacements": count}
+    if applied_as != "edit_file":
+        out["applied_as"] = applied_as
+    return _ok(out)
 
 
 def tool_rename_file(

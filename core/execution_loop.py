@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import threading
@@ -40,7 +41,7 @@ from config import (
 )
 from core.llm_chat import complete_chat
 from core import lmstudio
-from core.context_manager import estimate_message_chars, trim_context
+from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import build_system_prompt_for_turn
 from core.turn_integrity import (
@@ -49,6 +50,7 @@ from core.turn_integrity import (
     target_file_nudge,
     user_fix_intent,
     smoke_should_auto_retry,
+    user_visual_qa_intent,
     work_claim_nudge,
     work_claim_without_disk_edit,
 )
@@ -106,6 +108,44 @@ _DONE_HINT = re.compile(
 )
 
 MAX_AUTO_CONTINUE = 4
+# Third identical tool call in one turn is a loop, not progress.
+MAX_IDENTICAL_TOOL_CALLS = 2
+
+_NUDGE_PREFIXES = (
+    "Syntax verification blocked",
+    "Built-in browser smoke",
+    "Project verification blocked",
+    "You described fixing files",
+    "These files still fail syntax",
+    "Your last assistant message was empty",
+    "Continue the same task now",
+)
+
+
+def tool_call_signature(name: str, arguments: str) -> str:
+    try:
+        parsed = json.loads(arguments) if arguments else {}
+    except json.JSONDecodeError:
+        parsed = arguments
+    return json.dumps({"name": name, "arguments": parsed}, sort_keys=True, ensure_ascii=False)
+
+
+def identical_tool_call_should_stop(seen_count: int) -> bool:
+    return seen_count > MAX_IDENTICAL_TOOL_CALLS
+
+
+def push_guidance(messages: list[dict[str, Any]], content: str) -> None:
+    """Append a gate nudge, replacing the previous nudge so retries do not stack."""
+    last = messages[-1] if messages else None
+    if (
+        isinstance(last, dict)
+        and last.get("role") == "user"
+        and isinstance(last.get("content"), str)
+        and last["content"].startswith(_NUDGE_PREFIXES)
+    ):
+        messages[-1] = {"role": "user", "content": content}
+        return
+    messages.append({"role": "user", "content": content})
 
 
 def assistant_promised_action_without_tools(text: str) -> bool:
@@ -157,6 +197,7 @@ class AgentSession:
     client: OpenAI = field(init=False)
     cancel_event: threading.Event = field(init=False)
     _client_closed: bool = field(default=False, repr=False)
+    _turn_messages_backup: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         self.client = OpenAI(base_url=LM_STUDIO_BASE_URL, api_key=LM_STUDIO_API_KEY, timeout=600)
@@ -265,16 +306,62 @@ class AgentSession:
             ),
         )
 
-    def persist(self, last_user_preview: str | None = None) -> None:
+    @staticmethod
+    def _non_system_message_count(messages: list[dict[str, Any]]) -> int:
+        return sum(1 for m in messages if m.get("role") != "system")
+
+    def _transcript_regressed(
+        self, backup: list[dict[str, Any]], current: list[dict[str, Any]]
+    ) -> bool:
+        """True when failed-turn context shrank enough to risk wiping session history."""
+        if len(backup) <= 1:
+            return False
+        if len(current) >= len(backup):
+            return False
+        b_ns = self._non_system_message_count(backup)
+        c_ns = self._non_system_message_count(current)
+        if b_ns > 0 and c_ns == 0:
+            return True
+        if len(backup) >= 6 and len(current) < len(backup) // 2:
+            return True
+        return len(current) < len(backup) - 2
+
+    def persist(
+        self,
+        last_user_preview: str | None = None,
+        *,
+        run: AgentRunResult | None = None,
+    ) -> bool:
+        """Save session. Returns True if transcript was rolled back from a bad failed turn."""
         if not self.session_record:
-            return
+            return False
         if last_user_preview:
             self.session_record.touch(last_user_preview)
+
+        rolled_back = False
+        backup = self._turn_messages_backup
+        turn_failed = run is not None and (run.error is not None or not run.finished)
+        if (
+            turn_failed
+            and backup
+            and self._transcript_regressed(backup, self.messages)
+        ):
+            self.messages = copy.deepcopy(backup)
+            rolled_back = True
+
         self.session_record.messages = self.messages
         self.session_record.model_id = self.model_id
         self.session_record.permission = self.permission.value
-        self.session_record.modified_files = [c.relative_path for c in self.backups.changes[-50:]]
+        self.session_record.modified_files = [
+            c.relative_path for c in self.backups.changes[-50:]
+        ]
+        self.session_record.token_prompt_in = self.token_totals.prompt_in
+        self.session_record.token_completion_out = self.token_totals.completion_out
+        self.session_record.token_llm_calls = self.token_totals.llm_calls
+        self.session_record.token_uses_estimates = self.token_totals.uses_estimates
         self.session_record.save()
+        self._turn_messages_backup = None
+        return rolled_back
 
     def run_turn(
         self,
@@ -316,6 +403,7 @@ class AgentSession:
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
         self.messages.append({"role": "user", "content": user_content})
+        self._turn_messages_backup = copy.deepcopy(self.messages)
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
@@ -339,6 +427,8 @@ class AgentSession:
         touched_paths: set[str] = set()
         successful_edits = 0
         failed_edits: list[dict[str, str]] = []
+        last_tool_signature = ""
+        repeat_streak = 0
 
         ui.begin_turn_activity()
         try:
@@ -420,17 +510,26 @@ class AgentSession:
                     )
 
                 assistant_msg: dict[str, Any] = {"role": "assistant", "content": message.content or ""}
+                repaired_args: list[str] = []
                 if tool_calls:
+                    for tc in tool_calls:
+                        raw_args = tc.function.arguments or "{}"
+                        fixed = repair_tool_arguments(raw_args)
+                        repaired_args.append(fixed)
+                        if fixed != raw_args:
+                            ui.activity_note(
+                                "Repaired tool arguments so the next request stays valid JSON."
+                            )
                     assistant_msg["tool_calls"] = [
                         {
                             "id": tc.id,
                             "type": "function",
                             "function": {
                                 "name": tc.function.name,
-                                "arguments": tc.function.arguments or "{}",
+                                "arguments": repaired_args[i],
                             },
                         }
-                        for tc in tool_calls
+                        for i, tc in enumerate(tool_calls)
                     ]
                 self.messages.append(assistant_msg)
 
@@ -438,10 +537,36 @@ class AgentSession:
                     if assistant_content:
                         ui.assistant_message(assistant_content)
                     ui.activity_note(f"Model returned {len(tool_calls)} tool call(s)")
-                    for tc in tool_calls:
+                    repeated_name = ""
+                    for i, tc in enumerate(tool_calls):
                         name = tc.function.name
-                        args = tc.function.arguments or "{}"
+                        args = repaired_args[i]
                         ui.tool_call(name, args)
+                        signature = tool_call_signature(name, args)
+                        if signature == last_tool_signature:
+                            repeat_streak += 1
+                        else:
+                            last_tool_signature = signature
+                            repeat_streak = 1
+                        if identical_tool_call_should_stop(repeat_streak):
+                            repeated_name = name
+                            result = {
+                                "success": False,
+                                "error": (
+                                    f"Stopped: {name} already ran with these same arguments. "
+                                    "Change the call or finish the task."
+                                ),
+                            }
+                            ui.activity_note(f"Stopped repeating {name}.")
+                            ui.tool_result(name, result)
+                            self.messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": tc.id,
+                                    "content": json.dumps(result, ensure_ascii=False),
+                                }
+                            )
+                            continue
                         needs, reason, pkg_req = tool_needs_confirmation(
                             name,
                             args,
@@ -560,6 +685,17 @@ class AgentSession:
                             }
                         )
                     self.trim_messages(ui)
+                    if repeated_name:
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                f"Stopped because {repeated_name} was called again with the same arguments. "
+                                "That loop was burning steps without new work."
+                            ),
+                        )
                     continue
 
                 if assistant_content:
@@ -583,11 +719,8 @@ class AgentSession:
                             ui.activity_note(
                                 f"Syntax gate retry {syntax_gate_retries}/{SYNTAX_GATE_MAX_RETRIES}"
                             )
-                            self.messages.append(
-                                {
-                                    "role": "user",
-                                    "content": syntax_gate_nudge_message(gate_report),
-                                }
+                            push_guidance(
+                                self.messages, syntax_gate_nudge_message(gate_report)
                             )
                             self.trim_messages(ui)
                             continue
@@ -612,6 +745,7 @@ class AgentSession:
                         web_smoke.passed
                         and BUILTIN_WEB_SMOKE_VISION_REVIEW
                         and web_smoke.artifacts
+                        and user_visual_qa_intent(user_text)
                     ):
                         ui.activity_note("Reviewing smoke screenshots (vision model)…")
                         vision = review_smoke_screenshots(
@@ -672,11 +806,8 @@ class AgentSession:
                             ui.activity_note(
                                 f"Web smoke retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
                             )
-                            self.messages.append(
-                                {
-                                    "role": "user",
-                                    "content": builtin_web_smoke_nudge_message(web_smoke),
-                                }
+                            push_guidance(
+                                self.messages, builtin_web_smoke_nudge_message(web_smoke)
                             )
                             self.trim_messages(ui)
                             continue
@@ -754,11 +885,8 @@ class AgentSession:
                             ui.activity_note(
                                 f"Verify gate retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
                             )
-                            self.messages.append(
-                                {
-                                    "role": "user",
-                                    "content": verify_gate_nudge_message(verify_report),
-                                }
+                            push_guidance(
+                                self.messages, verify_gate_nudge_message(verify_report)
                             )
                             self.trim_messages(ui)
                             continue
@@ -788,14 +916,12 @@ class AgentSession:
                             "Work-claim gate: chat described a fix but disk was not updated — continuing…"
                         )
                         ui.activity_note(f"Work-claim retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}")
-                        self.messages.append(
-                            {
-                                "role": "user",
-                                "content": work_claim_nudge(
-                                    user_text=user_text,
-                                    failed_edits=failed_edits,
-                                ),
-                            }
+                        push_guidance(
+                            self.messages,
+                            work_claim_nudge(
+                                user_text=user_text,
+                                failed_edits=failed_edits,
+                            ),
                         )
                         self.trim_messages(ui)
                         continue
@@ -827,11 +953,8 @@ class AgentSession:
                             ui.activity_note(
                                 f"Target-file gate retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}"
                             )
-                            self.messages.append(
-                                {
-                                    "role": "user",
-                                    "content": target_file_nudge(target_failures),
-                                }
+                            push_guidance(
+                                self.messages, target_file_nudge(target_failures)
                             )
                             self.trim_messages(ui)
                             continue
@@ -858,15 +981,13 @@ class AgentSession:
                         "Model returned no tools and no usable text — continuing automatically…"
                     )
                     ui.activity_note("Auto-continue (empty model reply)")
-                    self.messages.append(
-                        {
-                            "role": "user",
-                            "content": (
-                                "Your last assistant message was empty (no tool calls). "
-                                "Continue the same user task now: call the tools you need "
-                                "(e.g. edit_file after read_file), or say clearly that you are done."
-                            ),
-                        }
+                    push_guidance(
+                        self.messages,
+                        (
+                            "Your last assistant message was empty (no tool calls). "
+                            "Continue the same user task now: call the tools you need "
+                            "(e.g. edit_file after read_file), or say clearly that you are done."
+                        ),
                     )
                     self.trim_messages(ui)
                     continue
@@ -882,16 +1003,14 @@ class AgentSession:
                         "continuing automatically…"
                     )
                     ui.activity_note("Auto-continue (no tool_calls in last reply)")
-                    self.messages.append(
-                        {
-                            "role": "user",
-                            "content": (
-                                "Continue the same task now: use the appropriate tools "
-                                "immediately to do what you just described. Do not only "
-                                "describe — call tools in this turn, or say clearly that "
-                                "the task is finished."
-                            ),
-                        }
+                    push_guidance(
+                        self.messages,
+                        (
+                            "Continue the same task now: use the appropriate tools "
+                            "immediately to do what you just described. Do not only "
+                            "describe — call tools in this turn, or say clearly that "
+                            "the task is finished."
+                        ),
                     )
                     self.trim_messages(ui)
                     continue
@@ -962,6 +1081,7 @@ class AgentSession:
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
         self.messages.append({"role": "user", "content": user_content})
+        self._turn_messages_backup = copy.deepcopy(self.messages)
         self.trim_messages(ui)
 
         plan_messages = list(self.messages)

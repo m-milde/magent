@@ -62,7 +62,7 @@ def ensure_project_memory(workspace: Path) -> Path:
     return root
 
 
-def load_project_memory_summary(workspace: Path, max_chars: int = 6000) -> str:
+def load_project_memory_summary(workspace: Path, max_chars: int = 2800) -> str:
     from memory.project_history import load_session_continuity
 
     root = project_memory_root(workspace)

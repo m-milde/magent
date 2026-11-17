@@ -97,6 +97,8 @@ def bootstrap(
         session_record=session_record,
         messages=session_record.messages if session_record.messages else [],
     )
+    if session.messages:
+        session.trim_messages()
 
     _ = load_project_memory_summary(workspace)
     return session, model_id, workspace, permission, online, None

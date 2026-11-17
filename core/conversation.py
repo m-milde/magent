@@ -85,6 +85,8 @@ Rules:
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
 - Prefer edit_file over write_file for small changes; backups are created automatically on writes.
+- edit_file: pass a short unique snippet as old_string (a few lines). Never paste the whole file as old_string.
+- To replace most or all of a file, use write_file with the complete new content.
 - Prefer small steps: list/project_tree → read → edit → validate_syntax.
 - After every edit_file/write_file, read syntax_check in the tool result (auto-attached). If valid is false, fix and re-validate — never claim syntax is OK without validate_syntax showing valid=true.
 - validate_syntax: valid=null only means no validator for that extension (not success). verify_file only checks existence/size, not syntax.

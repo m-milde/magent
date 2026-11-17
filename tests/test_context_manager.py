@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 
-from core.context_manager import estimate_message_chars, trim_context
+from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
 
 
 class ContextManagerTests(unittest.TestCase):
@@ -33,6 +34,136 @@ class ContextManagerTests(unittest.TestCase):
         after = estimate_message_chars(out)
         self.assertLess(after, before)
         self.assertIn("latest", out[-1]["content"])
+
+    def test_shrinks_stale_tool_call_arguments(self) -> None:
+        huge = json.dumps({"old_string": "A" * 8000, "new_string": "B" * 8000})
+        messages = [
+            {"role": "system", "content": "s"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "old",
+                        "type": "function",
+                        "function": {"name": "edit_file", "arguments": huge},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok1" * 2000},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "mid",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok2"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "new",
+                        "type": "function",
+                        "function": {"name": "edit_file", "arguments": huge},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok3"},
+            {"role": "user", "content": "latest"},
+        ]
+        out = trim_context(messages, max_chars=500_000)
+        old_args = out[1]["tool_calls"][0]["function"]["arguments"]
+        new_args = out[5]["tool_calls"][0]["function"]["arguments"]
+        self.assertLess(len(old_args), len(huge))
+        self.assertEqual(len(new_args), len(huge))
+        parsed = json.loads(old_args)
+        self.assertIsInstance(parsed, dict)
+        self.assertTrue(all(ord(ch) >= 32 for ch in old_args))
+        self.assertEqual(out[-1]["content"], "latest")
+
+    def test_raw_newline_inside_tool_arguments_is_repaired(self) -> None:
+        broken = '{"path": "styles.css", "old_string": "line1\nline2"}'
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(broken)
+        messages = [
+            {"role": "system", "content": "s"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "1",
+                        "type": "function",
+                        "function": {"name": "edit_file", "arguments": broken},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok"},
+            {"role": "user", "content": "latest"},
+        ]
+        out = trim_context(messages, max_chars=500_000)
+        fixed = out[1]["tool_calls"][0]["function"]["arguments"]
+        self.assertNotIn("\n", fixed)
+        self.assertEqual(json.loads(fixed)["old_string"], "line1\nline2")
+
+    def test_pretty_json_whitespace_is_left_alone(self) -> None:
+        pretty = '{\n  "path": "index.html"\n}'
+        self.assertEqual(repair_tool_arguments(pretty), pretty)
+
+    def test_json_tool_result_stays_parseable_when_shrunk(self) -> None:
+        payload = json.dumps({"path": "index.html", "content": "A" * 20_000})
+        messages = [
+            {"role": "system", "content": "s"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "old",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "content": payload},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "mid",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok2"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "new",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{}"},
+                    }
+                ],
+            },
+            {"role": "tool", "content": "ok3"},
+            {"role": "user", "content": "latest"},
+        ]
+        out = trim_context(messages, max_chars=500_000)
+        shrunk = out[2]["content"]
+        self.assertLess(len(shrunk), len(payload))
+        parsed = json.loads(shrunk)
+        self.assertEqual(parsed.get("path"), "index.html")
+        self.assertTrue(all(ord(ch) >= 32 for ch in shrunk))
 
     def test_tool_pair_removed_together_when_needed(self) -> None:
         messages = [

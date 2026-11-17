@@ -60,7 +60,10 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
         images = list(session.pending_images)
         session.pending_images.clear()
         run = session.run_turn(line, ui, image_paths=images)
-        session.persist(last_user_preview=line)
+        if session.persist(last_user_preview=line, run=run):
+            ui.status(
+                "Session transcript rolled back — failed turn would have wiped chat history."
+            )
         try:
             session.record_turn_to_project_memory(line, run)
             session.refresh_system_prompt()

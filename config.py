@@ -25,6 +25,9 @@ CONTEXT_LIMIT_TOKENS: int | None = (
     int(os.environ["MAGENT_CONTEXT_LIMIT_TOKENS"]) if os.environ.get("MAGENT_CONTEXT_LIMIT_TOKENS") else None
 )
 CONTEXT_TOOL_RESULT_MAX_CHARS = 6000
+# Older tool results / tool-call arguments (full-file edit_file dumps) shrink first.
+CONTEXT_STALE_TOOL_MAX_CHARS = 1800
+CONTEXT_TOOL_CALL_ARG_MAX_CHARS = 1200
 CONTEXT_RESERVE_TOKENS = 4096  # headroom for reply + tools when sizing from LM Studio ctx
 CONTEXT_WARN_RATIO = 0.85
 

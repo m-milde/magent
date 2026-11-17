@@ -126,8 +126,9 @@ def _build_tool_schemas() -> list[dict]:
             "function": {
                 "name": "edit_file",
                 "description": (
-                    "Replace old_string with new_string in a file (prefer over full write for edits). "
-                    "old_string must match the file from read_file exactly (including spaces and newlines)."
+                    "Replace a short unique snippet (old_string) with new_string. "
+                    "old_string must match the file (a few lines, not the whole file). "
+                    "To rewrite an entire file, use write_file instead."
                 ),
                 "parameters": {
                     "type": "object",

@@ -856,7 +856,10 @@ class MAgentApp(App[None]):
             self.call_from_thread(self._sync_sidebar_from_session)
         ui.user_input_echo(line)
         run = self.session.run_turn(line, ui, image_paths=images)
-        self.session.persist(last_user_preview=line)
+        if self.session.persist(last_user_preview=line, run=run):
+            ui.activity_note(
+                "Session transcript rolled back — a failed turn had trimmed history too aggressively."
+            )
         try:
             self.session.record_turn_to_project_memory(line, run)
             self.session.refresh_system_prompt()

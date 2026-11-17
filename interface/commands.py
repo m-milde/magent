@@ -32,6 +32,8 @@ class CommandResult:
 
 def _rebuild_messages(session: AgentSession) -> None:
     session.refresh_system_prompt()
+    if session.messages:
+        session.trim_messages()
 
 
 def handle_slash_command(
@@ -203,8 +205,12 @@ def handle_slash_command(
         ui.status("Syntax toolchain:")
         for line in toolchain_status_lines():
             ui.status(f"  {line}")
+        from core.context_manager import doctor_context_lines
         from core.model_health import doctor_model_lines
 
+        session.trim_messages()
+        for line in doctor_context_lines(session.messages):
+            ui.status(line)
         for line in doctor_model_lines(session.model_id):
             ui.status(line)
         ctx_tok = lmstudio.model_context_tokens(session.model_id)
