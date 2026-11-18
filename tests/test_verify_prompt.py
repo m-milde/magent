@@ -5,9 +5,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+
+_HAS_PYYAML = importlib.util.find_spec("yaml") is not None
 
 from tools.project_verify import format_verify_full_access_prompt
 

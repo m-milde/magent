@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from config import PermissionMode
-from core.shell_runtime import run_shell_command
+from core.shell_runtime import ShellCancelled, run_shell_command
 from security.permissions import can_run_shell
 
 BLOCKED_PATTERNS = [
@@ -30,7 +31,8 @@ MAX_OUTPUT = 24_000
 DEFAULT_TIMEOUT = 120
 
 
-def _blocked(command: str) -> str | None:
+def shell_command_blocked(command: str) -> str | None:
+    """Same block list for run_terminal and verify.yaml hooks."""
     for pat in BLOCKED_PATTERNS:
         if pat.search(command):
             return f"Command blocked by safety policy: {pat.pattern}"
@@ -42,6 +44,8 @@ def tool_run_terminal(
     command: str,
     permission: PermissionMode,
     timeout_sec: int = DEFAULT_TIMEOUT,
+    *,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> dict:
     if not can_run_shell(permission):
         return {
@@ -51,7 +55,7 @@ def tool_run_terminal(
     command = command.strip()
     if not command:
         return {"success": False, "error": "Empty command."}
-    reason = _blocked(command)
+    reason = shell_command_blocked(command)
     if reason:
         return {"success": False, "error": reason}
     try:
@@ -59,9 +63,21 @@ def tool_run_terminal(
             workspace,
             command,
             timeout_sec=max(5, min(timeout_sec, 600)),
+            should_cancel=should_cancel,
         )
     except subprocess.TimeoutExpired:
-        return {"success": False, "error": f"Command timed out after {timeout_sec}s", "command": command}
+        return {
+            "success": False,
+            "error": f"Command timed out after {timeout_sec}s",
+            "command": command,
+        }
+    except ShellCancelled:
+        return {
+            "success": False,
+            "error": "Command cancelled.",
+            "command": command,
+            "cancelled": True,
+        }
     except OSError as e:
         return {"success": False, "error": str(e), "command": command}
 
@@ -73,5 +89,6 @@ def tool_run_terminal(
         "stdout": stdout,
         "stderr": stderr,
         "command": command,
-        "truncated": len(completed.stdout or "") > MAX_OUTPUT or len(completed.stderr or "") > MAX_OUTPUT,
+        "truncated": len(completed.stdout or "") > MAX_OUTPUT
+        or len(completed.stderr or "") > MAX_OUTPUT,
     }

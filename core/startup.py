@@ -8,12 +8,13 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from config import AUTO_ANALYZE_ON_START, AppConfig, PermissionMode, ensure_dirs
+from config import AUTO_ANALYZE_ON_START, AppConfig, LM_STUDIO_HOST, PermissionMode, ensure_dirs
 from core import lmstudio
 from core.execution_loop import AgentSession
 from memory.global_memory import ensure_global_memory
 from memory.project_analyzer import memory_is_stale, run_project_analysis
 from memory.project_memory import ensure_project_memory, load_project_memory_summary
+from core.resume_safety import full_resume_notice
 from memory.session_memory import SessionRecord
 
 
@@ -65,8 +66,9 @@ def bootstrap(
     if online and not model_id:
         return None, None, None, None, online, "LM Studio is up but no chat models were found."
     if not online:
-        return None, None, None, None, False, "Cannot reach LM Studio at port 1234."
+        return None, None, None, None, False, f"Cannot reach LM Studio at {LM_STUDIO_HOST}."
 
+    resumed_cli = bool(args.resume)
     session_record: SessionRecord | None = None
     if args.resume:
         session_record = SessionRecord.load(args.resume)
@@ -97,6 +99,9 @@ def bootstrap(
         session_record=session_record,
         messages=session_record.messages if session_record.messages else [],
     )
+    notice = full_resume_notice(resumed=resumed_cli, permission=permission)
+    if notice:
+        session.startup_notices.append(notice)
     if session.messages:
         session.trim_messages()
 

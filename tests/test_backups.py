@@ -25,6 +25,20 @@ class BackupStoreTests(unittest.TestCase):
             self.assertTrue(rb["success"])
             self.assertEqual(f.read_text(encoding="utf-8"), "v1")
 
+    def test_created_file_survives_reload(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            store = BackupStore(ws)
+            new_f = ws / "new.txt"
+            new_f.write_text("hello", encoding="utf-8")
+            store.record_created_file("new.txt")
+            store2 = BackupStore(ws)
+            self.assertEqual(len(store2.changes), 1)
+            self.assertEqual(store2.changes[0].operation, "created_file")
+            rb = store2.rollback("new.txt")
+            self.assertTrue(rb.get("removed_created_file"))
+            self.assertFalse(new_f.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

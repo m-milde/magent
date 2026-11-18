@@ -107,7 +107,25 @@ Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be runn
 
 **Tools:** `read_file` accepts `start_line`, `end_line`, `line_numbers` for large files.
 
-Tests: `python -m unittest discover -s tests` · optional `pip install -r requirements-dev.txt`.
+## Contributing & CI
+
+**Use a project venv** (recommended). `run.bat` creates `.venv` on first launch and installs `requirements.txt` + Playwright Chromium there — day-to-day runs should not rely on a global `pip install`.
+
+**Local checks** (same as [GitHub Actions](.github/workflows/test.yml)):
+
+```powershell
+cd magent
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m unittest discover -s tests -v
+```
+
+If you already use `run.bat`, activate the same env first: `.\.venv\Scripts\Activate.ps1`, then run the tests above. Python **3.11+**. Runtime deps: `requirements.txt`; `pyproject.toml` is metadata only. Optional: `requirements-dev.txt` (pytest).
+
+**CI:** On push/PR to `main`/`master`, Actions installs `requirements.txt` and runs the unittest suite on Ubuntu (no LM Studio, no live browser smoke).
+
+Pull requests should keep tests green; add or update tests under `tests/` when behavior changes.
 
 See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for behavior and future phases (C–E).
 

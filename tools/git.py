@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import PermissionMode
 from security.permissions import can_write
+from security.protected_paths import is_protected_workspace_path
 
 MAX_OUT = 16_000
 
@@ -93,14 +94,27 @@ def tool_git_commit(workspace: Path, message: str, permission: PermissionMode) -
             entry = entry.split(" -> ", 1)[1].strip()
         if entry:
             paths.append(entry)
+    skipped_protected = [p for p in paths if is_protected_workspace_path(p)]
+    paths = [p for p in paths if not is_protected_workspace_path(p)]
     if not paths:
+        if skipped_protected:
+            return {
+                "success": False,
+                "error": (
+                    "Nothing safe to commit — changed paths are protected "
+                    f"({', '.join(skipped_protected[:5])})."
+                ),
+            }
         return {"success": False, "error": "Nothing to commit (no changed paths)."}
     add = _git(workspace, "add", "--", *paths[:200])
     if add.returncode != 0:
         return {"success": False, "error": add.stderr or add.stdout or "git add failed"}
     commit = _git(workspace, "commit", "-m", message.strip())
-    return {
+    out: dict = {
         "success": commit.returncode == 0,
         "output": (commit.stdout or commit.stderr or "")[:MAX_OUT],
         "exit_code": commit.returncode,
     }
+    if skipped_protected:
+        out["skipped_protected_paths"] = skipped_protected[:20]
+    return out

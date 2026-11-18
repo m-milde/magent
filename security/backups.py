@@ -59,8 +59,12 @@ class BackupStore:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            bf = Path(row.get("backup_file", ""))
-            if not bf.is_file():
+            op = str(row.get("operation", ""))
+            bf = Path(row.get("backup_file", "") or "")
+            if op == "created_file":
+                if not bf or not bf.is_file():
+                    continue
+            elif not bf.is_file():
                 continue
             self.changes.append(
                 ChangeRecord(
@@ -108,16 +112,7 @@ class BackupStore:
         dest_dir = self.root / self._stamp()
         dest_dir.mkdir(parents=True, exist_ok=True)
         self._prune_old_backup_dirs()
-        rel = relative_path.replace("\\", "/")
         if created or not target.is_file():
-            rec = ChangeRecord(
-                relative_path=rel,
-                backup_file=Path(""),
-                timestamp=dest_dir.name,
-                operation="created_file",
-            )
-            self.changes.append(rec)
-            self._append_changes_log(rec)
             return None
         safe_name = relative_path.replace("\\", "__").replace("/", "__")
         backup_path = dest_dir / safe_name
@@ -132,6 +127,23 @@ class BackupStore:
         self.changes.append(rec)
         self._append_changes_log(rec)
         return backup_path
+
+    def record_created_file(self, relative_path: str) -> None:
+        """Persist a rollback marker for a file created in this session."""
+        dest_dir = self.root / self._stamp()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        self._prune_old_backup_dirs()
+        rel = relative_path.replace("\\", "/")
+        marker = dest_dir / ".created"
+        marker.write_text(rel, encoding="utf-8")
+        rec = ChangeRecord(
+            relative_path=rel,
+            backup_file=marker,
+            timestamp=dest_dir.name,
+            operation="created_file",
+        )
+        self.changes.append(rec)
+        self._append_changes_log(rec)
 
     def latest_for(self, relative_path: str) -> ChangeRecord | None:
         rel = relative_path.replace("\\", "/")

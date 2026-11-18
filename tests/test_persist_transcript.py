@@ -31,8 +31,8 @@ class PersistTranscriptTests(unittest.TestCase):
             session._turn_messages_backup = list(backup)
             session.messages = [{"role": "system", "content": "s"}]
             run = AgentRunResult(False, error="Error code: 500", iterations=1)
-            rolled = session.persist(run=run)
-            self.assertTrue(rolled)
+            result = session.persist(run=run)
+            self.assertTrue(result.rolled_back)
             self.assertEqual(len(session.messages), 3)
             self.assertEqual(session.session_record.messages[-1]["content"], "a1")
 
@@ -56,8 +56,8 @@ class PersistTranscriptTests(unittest.TestCase):
                 {"role": "user", "content": "Syntax verification blocked…"}
             )
             run = AgentRunResult(False, error="syntax still bad", iterations=4)
-            rolled = session.persist(run=run)
-            self.assertFalse(rolled)
+            result = session.persist(run=run)
+            self.assertFalse(result.rolled_back)
             self.assertEqual(len(session.session_record.messages), 3)
 
     def test_doctor_reports_ok_after_trim(self) -> None:

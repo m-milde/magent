@@ -11,7 +11,8 @@ from pathlib import Path, PurePosixPath
 
 from config import PermissionMode
 from security.permissions import can_run_shell
-from tools.terminal import tool_run_terminal
+from core.shell_runtime import shell_name
+from tools.terminal import shell_command_blocked, tool_run_terminal
 
 VERIFY_FILE = ".local-agent/verify.yaml"
 DEFAULT_TIMEOUT = 180
@@ -179,6 +180,16 @@ def evaluate_verify_gate(
     report = VerifyGateReport(config_path=cfg)
     for hook in to_run:
         label = hook.name or hook.command[:48]
+        block = shell_command_blocked(hook.command)
+        if block:
+            report.failures.append(
+                {
+                    "name": label,
+                    "command": hook.command,
+                    "error": block,
+                }
+            )
+            continue
         result = tool_run_terminal(
             workspace,
             hook.command,
@@ -219,7 +230,7 @@ def format_verify_full_access_prompt(
     lines = [
         "PROJECT VERIFY (verify.yaml)",
         "────────────────────────────",
-        "These hooks run PowerShell in your workspace and need FULL ACCESS.",
+        f"These hooks run {shell_name()} in your workspace and need FULL ACCESS.",
         "Allow = run hooks now (permission restored to previous after). Deny = skip hooks.",
         "",
         f"Config: {cfg}",

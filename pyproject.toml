@@ -1,0 +1,16 @@
+[project]
+name = "magent"
+version = "0.1.0"
+description = "Local LM Studio coding agent"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "See LICENSE file" }
+
+[project.optional-dependencies]
+dev = []
+
+# Runtime deps are listed in requirements.txt (used by run.bat and CI).
+# Install: pip install -r requirements.txt
+
+[tool.setuptools]
+py-modules = []

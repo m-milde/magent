@@ -1,6 +1,6 @@
 # mAgent — Review & Improvement Plan
 
-> Hand-off document for Cursor AI. Written after a read-only review of the repo (no code was changed, tests were not run).
+> Hand-off document for Cursor AI. Originally a read-only review; **superseded in part** by `SUGGESTIONS.md` / `SUGGESTIONS_ROUND2.md` and ongoing fixes. Use those for current bug/status lists.
 > Goal of mAgent: a fully local/offline AI agent using models from LM Studio that can create, read, edit, write, delete and run things in a project.
 > Cursor: work through the tasks below **in order**, one task per commit, and ask before large refactors.
 
@@ -31,11 +31,8 @@
 
 > **Deferred** — ship Windows-first; tackle this when developing on macOS.
 
-- [ ] `tools/terminal.py` hard-codes `powershell`. On macOS/Linux the shell tool cannot work.
-  - Pick the shell by platform (`zsh`/`bash -lc` on macOS/Linux, PowerShell on Windows).
-  - Keep cwd = workspace, keep timeout and output caps.
-- [ ] `core/tool_registry.py` tool description says "Run a PowerShell command" and `core/conversation.py` system prompt mentions PowerShell → make it platform-aware (inject the real shell name).
-- [ ] `tools/terminal.py` `BLOCKED_PATTERNS` and `security/confirm.py` risky list are Windows-flavoured (`diskpart`, `reg delete`, `remove-item C:\`). Add Unix equivalents: `sudo`, `rm -rf /`, `rm -rf ~`, `mkfs`, `dd if=`, `chmod -R 777 /`, `curl | sh`, etc.
+- [x] Platform shell (`core/shell_runtime.py`), dynamic shell name in prompt/tools, mixed Unix/Windows risky patterns.
+- [ ] Further macOS polish: `run.sh`, setup guide parity, terminal env on macOS.
 - [ ] Add `run.sh` (create `.venv`, install requirements, `playwright install chromium`, run `main.py "$@"`). Keep `run.bat` / `run.ps1`.
 - [ ] Update `README.md` and `_build_setup_guide.py` / `SETUP_GUIDE.html` with macOS/Linux instructions.
 - [ ] `core/terminal_env.py` — check that Cursor/VS Code detection works on macOS.

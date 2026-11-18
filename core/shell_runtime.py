@@ -7,16 +7,38 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
+import signal
 import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
-SHELL_ENV_BLOCKLIST = (
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "MAGENT_LM_STUDIO_API_KEY",
+SHELL_ENV_BLOCKLIST = frozenset(
+    {
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_ACCESS_KEY_ID",
+        "MAGENT_LM_STUDIO_API_KEY",
+        "GITHUB_PAT",
+        "GITHUB_TOKEN",
+        "GITLAB_TOKEN",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_KEY",
+        "DATABASE_URL",
+        "REDIS_URL",
+        "MONGODB_URI",
+        "SUPABASE_SERVICE_ROLE_KEY",
+    }
+)
+
+_SENSITIVE_NAME = re.compile(
+    r"(API[_-]?KEY|SECRET|PASSWORD|TOKEN|PRIVATE[_-]?KEY|CREDENTIAL|AUTH)",
+    re.I,
 )
 
 
@@ -38,11 +60,43 @@ def sanitized_shell_env() -> dict[str, str]:
     env = dict(os.environ)
     for key in list(env):
         upper = key.upper()
-        if upper in SHELL_ENV_BLOCKLIST or any(
-            upper.endswith(suffix) for suffix in ("_TOKEN", "_SECRET", "_PASSWORD")
-        ):
+        if upper in SHELL_ENV_BLOCKLIST or _SENSITIVE_NAME.search(key):
             env.pop(key, None)
     return env
+
+
+def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+    if proc.poll() is not None:
+        return
+    pid = proc.pid
+    try:
+        if platform.system() == "Windows":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True,
+                timeout=15,
+            )
+        else:
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                proc.kill()
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+@dataclass
+class ShellResult:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class ShellCancelled(Exception):
+    """Shell run interrupted by user cancel."""
 
 
 def run_shell_command(
@@ -50,15 +104,48 @@ def run_shell_command(
     command: str,
     *,
     timeout_sec: int,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        shell_argv(command),
-        cwd=str(workspace.resolve()),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_sec,
-        stdin=subprocess.DEVNULL,
-        env=sanitized_shell_env(),
+    popen_kw: dict = {
+        "cwd": str(workspace.resolve()),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "stdin": subprocess.DEVNULL,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "env": sanitized_shell_env(),
+    }
+    if platform.system() == "Windows":
+        popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        popen_kw["start_new_session"] = True
+
+    proc = subprocess.Popen(shell_argv(command), **popen_kw)
+    deadline = time.monotonic() + max(1, timeout_sec)
+    stdout = ""
+    stderr = ""
+    try:
+        while True:
+            if should_cancel and should_cancel():
+                _kill_process_tree(proc)
+                proc.wait(timeout=5)
+                raise ShellCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                _kill_process_tree(proc)
+                proc.wait(timeout=5)
+                raise subprocess.TimeoutExpired(proc.args, timeout_sec)
+            try:
+                stdout, stderr = proc.communicate(timeout=min(1.0, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    except ShellCancelled:
+        raise
+    return subprocess.CompletedProcess(
+        args=proc.args,
+        returncode=proc.returncode or 0,
+        stdout=stdout or "",
+        stderr=stderr or "",
     )

@@ -32,6 +32,7 @@ from config import (
     PermissionMode,
 )
 from core.execution_loop import AgentRunResult, AgentSession
+from core.persist_ui import report_persist_to_ui
 from core.turn_repair import repair_orphan_tool_calls
 from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
 from interface.commands import CommandResult, handle_slash_command
@@ -455,6 +456,9 @@ class MAgentApp(App[None]):
     def on_mount(self) -> None:
         self._refresh_chrome()
         self._apply_sidebar_layout()
+        for note in self.session.startup_notices:
+            self.append_activity_log(f"[{WARN}]{note}[/]")
+        self.session.startup_notices.clear()
         self.query_one("#prompt-input", PromptTextArea).focus()
 
     def watch_sidebar_width(self, _width: int) -> None:
@@ -671,7 +675,7 @@ class MAgentApp(App[None]):
     def action_quit(self) -> None:
         self.session.signal_cancel()
         self.workers.cancel_group(self, "agent")
-        self.session.persist()
+        report_persist_to_ui(self._ui, self.session.persist())
         self.exit()
 
     def action_help_quit(self) -> None:
@@ -866,10 +870,7 @@ class MAgentApp(App[None]):
             except Exception:
                 pass
             run = AgentRunResult(False, error=str(exc))
-        if self.session.persist(last_user_preview=line, run=run):
-            ui.activity_note(
-                "Session transcript rolled back — a failed turn had trimmed history too aggressively."
-            )
+        report_persist_to_ui(ui, self.session.persist(last_user_preview=line, run=run))
         try:
             self.session.record_turn_to_project_memory(line, run)
             self.session.refresh_system_prompt()

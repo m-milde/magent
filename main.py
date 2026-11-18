@@ -12,6 +12,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory
 
 from config import AGENT_STATE_DIR
+from core.persist_ui import report_persist_to_ui
 from core.startup import bootstrap, parse_args
 from core.terminal_env import configure_stdio_utf8
 from interface.commands import handle_slash_command
@@ -28,6 +29,9 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
         permission=permission,
         lm_online=lm_online,
     )
+    for note in session.startup_notices:
+        ui.error(note)
+    session.startup_notices.clear()
     if load_project_memory_summary(workspace):
         ui.status("Project memory loaded.")
     else:
@@ -42,7 +46,7 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
         try:
             line = prompt_session.prompt(prompt_markup()).strip()
         except (EOFError, KeyboardInterrupt):
-            session.persist()
+            report_persist_to_ui(ui, session.persist())
             console.print("\n[muted]Goodbye.[/]")
             return 0
 
@@ -71,10 +75,7 @@ def main_classic(session, model_id, workspace, permission, lm_online) -> int:
                 pass
             run = AgentRunResult(False, error=str(exc))
             ui.error(f"Unexpected agent error: {exc}")
-        if session.persist(last_user_preview=line, run=run):
-            ui.status(
-                "Session transcript rolled back — failed turn would have wiped chat history."
-            )
+        report_persist_to_ui(ui, session.persist(last_user_preview=line, run=run))
         try:
             session.record_turn_to_project_memory(line, run)
             session.refresh_system_prompt()

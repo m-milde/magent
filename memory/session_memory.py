@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -13,6 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from config import APP_DIR, PermissionMode
+
+
+SESSION_SAVE_FAILED_USER_HINT = (
+    "Session not saved — could not write sessions/<id>.json on disk. "
+    "Close that file in the editor, close other mAgent windows, then retry or quit again."
+)
 
 
 def _sessions_dir() -> Path:
@@ -58,14 +67,44 @@ class SessionRecord:
         return _sessions_dir() / f"{self.id}.json"
 
     def save(self) -> None:
-        self.path().write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding="utf-8")
+        """Write session JSON; atomic replace with Windows-friendly retries."""
+        fp = self.path()
+        payload = json.dumps(asdict(self), ensure_ascii=False, indent=2)
+        tmp = fp.with_suffix(fp.suffix + ".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        last_err: OSError | None = None
+        for attempt in range(8):
+            try:
+                os.replace(str(tmp), str(fp))
+                return
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.05 * (attempt + 1))
+            except OSError as exc:
+                last_err = exc
+                break
+        try:
+            fp.write_text(payload, encoding="utf-8")
+        except OSError as exc:
+            if last_err is not None:
+                raise last_err from exc
+            raise
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     @classmethod
     def load(cls, session_id: str) -> SessionRecord | None:
+        if not re.fullmatch(r"[a-f0-9]{12}", session_id or ""):
+            return None
         fp = _sessions_dir() / f"{session_id}.json"
         if not fp.is_file():
             return None
-        data = json.loads(fp.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
         return cls(**data)
 
 

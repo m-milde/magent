@@ -14,6 +14,11 @@ from config import PermissionMode, TOOL_READ_FILE_MAX_CHARS
 from security.backups import BackupStore
 from security.permissions import can_write
 from security.workspace_guard import resolve_in_workspace
+from tools.text_encoding import (
+    DecodedText,
+    TextReadFailure,
+    read_workspace_text_file,
+)
 
 MAX_READ_BYTES = 512_000
 MAX_LIST_ENTRIES = 200
@@ -27,15 +32,26 @@ def _detect_newline(text: str) -> str:
     return "\r\n" if "\r\n" in text else "\n"
 
 
-def _atomic_write_text(path: Path, text: str, *, newline: str) -> None:
+def _atomic_write_text(
+    path: Path,
+    text: str,
+    *,
+    newline: str,
+    encoding: str = "utf-8",
+    write_bom: bool = False,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = text.replace("\n", newline) if newline == "\r\n" else text
     fd, tmp = tempfile.mkstemp(
         prefix=".magent_", suffix=path.suffix, dir=str(path.parent)
     )
+    enc = "utf-8" if encoding == "utf-8-sig" else encoding
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.write(payload)
+        with os.fdopen(fd, "wb") as handle:
+            body = payload.encode(enc)
+            if write_bom or encoding == "utf-8-sig":
+                handle.write(b"\xef\xbb\xbf")
+            handle.write(body)
         os.replace(tmp, path)
     except Exception:
         try:
@@ -93,6 +109,16 @@ def _err(message: str, **extra) -> dict:
     return {"success": False, "error": message, **extra}
 
 
+def _read_text_or_err(target: Path) -> DecodedText | dict:
+    decoded = read_workspace_text_file(target)
+    if isinstance(decoded, TextReadFailure):
+        out = _err(decoded.reason)
+        if decoded.binary:
+            out["binary"] = True
+        return out
+    return decoded
+
+
 def tool_list_directory(
     workspace: Path,
     path: str = ".",
@@ -145,7 +171,10 @@ def tool_read_file(
                 f"File too large ({size} bytes). Max {MAX_READ_BYTES}. "
                 "Use start_line/end_line to read a slice."
             )
-        text = target.read_text(encoding="utf-8", errors="replace")
+        decoded = _read_text_or_err(target)
+        if isinstance(decoded, dict):
+            return decoded
+        text = decoded.text
     except OSError as e:
         return _err(str(e))
     lines = text.splitlines()
@@ -176,7 +205,12 @@ def tool_read_file(
         "total_lines": total_lines,
         "start_line": s,
         "end_line": e,
+        "encoding": decoded.encoding,
     }
+    if decoded.encoding != "utf-8":
+        meta["encoding_note"] = (
+            f"File is {decoded.encoding}; edit_file/write_file will preserve this encoding on save."
+        )
     if s > 1 or e < total_lines:
         meta["partial"] = True
     if meta.get("content") and len(meta["content"]) >= TOOL_READ_FILE_MAX_CHARS - 32:
@@ -203,14 +237,32 @@ def tool_write_file(
     rel = path.replace("\\", "/")
     backup_path = None
     created = not target.is_file()
-    if backups:
-        backup_path = backups.backup_before_write(target, rel, "write_file", created=created)
+    encoding = "utf-8"
+    write_bom = False
+    if target.is_file():
+        existing = read_workspace_text_file(target)
+        if isinstance(existing, TextReadFailure):
+            return _err(existing.reason, binary=existing.binary)
+        encoding = existing.encoding
+        write_bom = existing.had_bom
+    if backups and not created:
+        backup_path = backups.backup_before_write(target, rel, "write_file", created=False)
     try:
-        _atomic_write_text(target, content, newline="\n")
-        written = len(content.encode("utf-8"))
+        _atomic_write_text(
+            target, content, newline="\n", encoding=encoding, write_bom=write_bom
+        )
+        enc = "utf-8" if encoding == "utf-8-sig" else encoding
+        written = len(content.encode(enc))
     except OSError as e:
         return _err(str(e))
-    out: dict = {"path": path, "bytes_written": written, "created_or_updated": True}
+    if backups and created:
+        backups.record_created_file(rel)
+    out: dict = {
+        "path": path,
+        "bytes_written": written,
+        "created_or_updated": True,
+        "encoding": encoding,
+    }
     if backup_path:
         out["backup"] = str(backup_path)
     return _ok(out)
@@ -234,12 +286,12 @@ def tool_edit_file(
     if not target.is_file():
         return _err(f"Not a file: {path}")
     rel = path.replace("\\", "/")
-    if backups:
-        backups.backup_before_write(target, rel, "edit_file", created=False)
-    try:
-        text = target.read_text(encoding="utf-8", errors="replace")
-    except OSError as e:
-        return _err(str(e))
+    decoded = _read_text_or_err(target)
+    if isinstance(decoded, dict):
+        return decoded
+    text = decoded.text
+    file_encoding = decoded.encoding
+    write_bom = decoded.had_bom
     newline = _detect_newline(text)
     text_n = _normalize_newlines(text)
     old_n = _normalize_newlines(old_string)
@@ -249,20 +301,10 @@ def tool_edit_file(
         source, needle, replacement = text_n, old_n, new_n
     else:
         if looks_like_full_file_rewrite(old_n, new_n, text_n):
-            try:
-                _atomic_write_text(target, new_n, newline=newline)
-            except OSError as e:
-                return _err(str(e))
-            return _ok(
-                {
-                    "path": path,
-                    "replacements": 1,
-                    "applied_as": "write_file",
-                    "note": (
-                        "old_string did not match; applied new_string as a full-file write. "
-                        "For whole-file changes prefer write_file next time."
-                    ),
-                }
+            return _err(
+                "old_string not found — this looks like a whole-file replace. "
+                "Use write_file with the complete new content instead of edit_file.",
+                path=path,
             )
         else:
             hint = _edit_context_hint(text_n, old_n)
@@ -300,11 +342,19 @@ def tool_edit_file(
             path=path,
             no_op=True,
         )
+    if backups:
+        backups.backup_before_write(target, rel, "edit_file", created=False)
     try:
-        _atomic_write_text(target, updated, newline=newline)
+        _atomic_write_text(
+            target,
+            updated,
+            newline=newline,
+            encoding=file_encoding,
+            write_bom=write_bom,
+        )
     except OSError as e:
         return _err(str(e))
-    out: dict = {"path": path, "replacements": count}
+    out: dict = {"path": path, "replacements": count, "encoding": file_encoding}
     if applied_as != "edit_file":
         out["applied_as"] = applied_as
     return _ok(out)
@@ -471,17 +521,31 @@ def tool_search_in_files(
     if not query.strip():
         return _err("Empty search query.")
     matches: list[dict] = []
-    skip_dirs = {".git", "node_modules", ".venv", "venv", "__pycache__"}
+    skip_dirs = {".git", "node_modules", ".venv", "venv", "__pycache__", ".local-agent"}
+    ws_root = workspace.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        dirnames[:] = [
+            d
+            for d in dirnames
+            if d not in skip_dirs and not (Path(dirpath) / d).is_symlink()
+        ]
         for name in filenames:
             fp = Path(dirpath) / name
+            if fp.is_symlink():
+                continue
+            try:
+                fp.resolve().relative_to(ws_root)
+            except (ValueError, OSError):
+                continue
             if fp.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".exe", ".dll", ".safetensors"}:
                 continue
             try:
                 if fp.stat().st_size > MAX_READ_BYTES:
                     continue
-                text = fp.read_text(encoding="utf-8", errors="ignore")
+                dec = read_workspace_text_file(fp)
+                if isinstance(dec, TextReadFailure):
+                    continue
+                text = dec.text
             except OSError:
                 continue
             if query not in text:

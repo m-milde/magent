@@ -42,7 +42,7 @@ class FilesystemToolTests(unittest.TestCase):
         )
         self.assertFalse(r["success"])
 
-    def test_edit_full_file_rewrite_fallback(self) -> None:
+    def test_edit_refuses_whole_file_rewrite(self) -> None:
         html = "<!DOCTYPE html>\n<html><body>old</body></html>\n"
         fs.tool_write_file(self.ws, "index.html", html, PermissionMode.EDIT, self.backups)
         new = "<!DOCTYPE html>\n<html><body>spinner css</body></html>\n"
@@ -55,10 +55,10 @@ class FilesystemToolTests(unittest.TestCase):
             False,
             self.backups,
         )
-        self.assertTrue(r["success"], r)
-        self.assertEqual(r.get("applied_as"), "write_file")
+        self.assertFalse(r["success"])
+        self.assertIn("write_file", r.get("error", ""))
         text = (self.ws / "index.html").read_text(encoding="utf-8")
-        self.assertIn("spinner css", text)
+        self.assertIn("old", text)
 
     def test_edit_requires_exact_whitespace_match(self) -> None:
         fs.tool_write_file(

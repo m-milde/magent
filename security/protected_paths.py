@@ -5,27 +5,40 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import PurePosixPath
+
 
 PROTECTED_RELATIVE = (
     ".git",
     ".env",
-    ".env.local",
-    ".env.production",
     ".local-agent/verify.yaml",
 )
 
 
+def normalize_rel_path(rel_path: str) -> str:
+    s = rel_path.replace("\\", "/").strip()
+    if s.startswith("./"):
+        s = s[2:]
+    while s.startswith("/"):
+        s = s[1:]
+    return s
+
+
 def is_protected_workspace_path(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").strip().lstrip("./")
+    norm = normalize_rel_path(rel_path)
     if not norm:
         return False
-    for pat in PROTECTED_RELATIVE:
-        if norm == pat or norm.startswith(pat + "/") or norm.endswith("/" + pat):
-            return True
-    parts = Path(norm).parts
-    if parts and parts[0] == ".git":
+    low = norm.lower()
+    parts = PurePosixPath(norm).parts
+    if parts and parts[0].lower() == ".git":
         return True
+    base = PurePosixPath(norm).name.lower()
+    if base == ".env" or base.startswith(".env."):
+        return True
+    for pat in PROTECTED_RELATIVE:
+        pl = pat.lower()
+        if low == pl or low.startswith(pl + "/"):
+            return True
     return False
 
 

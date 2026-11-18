@@ -20,6 +20,7 @@ class ContextManagerTests(unittest.TestCase):
         out = trim_context(messages, max_chars=2000)
         self.assertEqual(out[0]["role"], "system")
         self.assertTrue(any(m.get("content") == "u2" for m in out))
+        self.assertTrue(any(m.get("content") == "u1" for m in out))
 
     def test_shrinks_tool_before_drop(self) -> None:
         big = "x" * 50_000

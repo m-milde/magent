@@ -4,9 +4,11 @@
 > UI, vision, web-smoke and memory-analyzer files were only partly read. mAgent was not run against a live LM Studio.
 > This is an AI-generated review — a developer should verify findings before acting on them or using them in a client-facing or release decision.
 
+**Implementation status:** Many Phase 1 items below are **done** in code (platform shell, turn catch-all, orphan repair, backups, atomic edits, `LLM_TIMEOUT_SEC`, protected paths, logging, session atomic save). For what was **overstated or still open** in the follow-up review, see **`SUGGESTIONS_ROUND2.md` → Verified status**.
+
 **Goal:** make mAgent a stable, reliable, trusted and professional local AI agent.
 
-**Summary:** The foundation is good (completion gates, backups, confirmation dialogs, ask/plan/act modes). The problems are the gaps around them: data-loss risks, crash paths, guesswork-based shell safety, and thin testing.
+**Summary:** The foundation is good (completion gates, backups, confirmation dialogs, ask/plan/act modes). Remaining work is mostly trust hardening (verify hooks, resume FULL), hygiene (CI, docs), and tests.
 
 ---
 
@@ -53,23 +55,21 @@
 
 - **Core loop is hard to trust.**
   - `run_turn` is ~670 lines in one function; plan-mode turn duplicates part of it.
-  - Retry counter is shared between the web-smoke gate and the verify gate.
+  - ~~Retry counter shared between web-smoke and verify gate.~~ Separate counters and max limits (`WEB_SMOKE_GATE_MAX_RETRIES` / `VERIFY_GATE_MAX_RETRIES`); work-claim vs target-file counters split too.
   - Gate logic relies on English-only phrase matching.
   - Loop detection only catches the same call three times in a row; A-B-A-B loops run until step 30.
   - Unused variable `gate_blocked`.
-- **The user's task can be trimmed away.** `_drop_oldest` removes the oldest messages first, which can include the original request mid-turn. No summary, no pinning.
+- ~~**The user's task can be trimmed away.**~~ First user message is pinned during trim; mid-turn long tasks can still lose middle context.
 - **Context limit lookups are chatty and fragile.**
   - `model_context_tokens` makes an HTTP call on every trim (many per turn), plus three more model-list calls per turn.
   - On a 3 s timeout it silently falls back to 120k chars, which may exceed the real window.
-- **No retry/backoff for LM Studio errors.** `LLM_TIMEOUT_SEC` (300) is unused; the client is hard-coded to 600.
-- **Session files are fragile.**
-  - Written non-atomically; `--resume` on a corrupted file raises instead of recovering.
-  - Full file contents stored in plain text, no retention or cleanup.
-- **No logging at all.** A `logs/` folder is created but nothing writes to it, so failed turns can't be diagnosed.
+- **No retry/backoff for LM Studio errors** (timeouts use `LLM_TIMEOUT_SEC`; no exponential backoff).
+- **Sessions:** atomic save + safer `--resume` load; transcripts still plain text, no retention policy.
+- **Logging:** `APP_DIR/logs/magent.log` for errors/failed turns (not a full tool audit).
 - **Search and tools are basic.**
-  - `search_in_files` is substring-only, scans `.local-agent`, follows symlinks outside the workspace.
+  - `search_in_files` is substring-only; `.local-agent` skipped; symlinks can still reach outside the workspace.
   - Missing: find-files, delete-folder (with backup), to-do tool, regex search (already listed in `IMPROVEMENTS.md`).
-- **Startup message** says "port 1234" even when a custom `MAGENT_LM_STUDIO_HOST` is set.
+- ~~**Startup message** says "port 1234"~~ — `core/startup.py` unreachable message uses `LM_STUDIO_HOST` (setup HTML may still mention 1234).
 
 ## 3. Engineering hygiene
 

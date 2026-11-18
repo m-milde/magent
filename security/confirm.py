@@ -14,6 +14,19 @@ from security.permissions import can_run_shell
 from security.protected_paths import protected_path_reason
 
 
+def _tool_path_candidates(name: str, args: dict) -> list[str]:
+    paths: list[str] = []
+    if name in ("write_file", "edit_file", "delete_file"):
+        paths.append(str(args.get("path", "") or ""))
+    elif name == "rename_file":
+        paths.append(str(args.get("old_path", "") or ""))
+        paths.append(str(args.get("new_path", "") or ""))
+    elif name == "move_file":
+        paths.append(str(args.get("source_path", "") or ""))
+        paths.append(str(args.get("destination_path", "") or ""))
+    return [p for p in paths if p.strip()]
+
+
 def tool_needs_confirmation(
     name: str,
     arguments_json: str,
@@ -27,8 +40,7 @@ def tool_needs_confirmation(
     except json.JSONDecodeError:
         return True, "Malformed tool arguments", None
 
-    if name in ("write_file", "edit_file", "delete_file"):
-        path = str(args.get("path", "") or "")
+    for path in _tool_path_candidates(name, args):
         reason = protected_path_reason(path)
         if reason:
             return True, reason, None
@@ -48,7 +60,8 @@ def tool_needs_confirmation(
             r"\byarn\s+add\b",
             r"\bpnpm\s+add\b",
             r"remove-item\s+.+\s+-recurse",
-            r"\brm\s+-rf\b",
+            r"\brm\s+(-[a-zA-Z]*f[a-zA-Z]*\s+|\s+-[a-zA-Z]*f)",
+            r"\brm\s+[^\n|;]*(/|~|\$HOME)",
             r"\brm\s+-\w*f\w*\s+",
             r"find\s+.+\s+-delete",
             r"\bsudo\b",
@@ -60,7 +73,8 @@ def tool_needs_confirmation(
             r"(?:^|[;&|]\s*)format(?:\s|$)",
             r"git\s+push",
             r"git\s+reset\s+--hard",
-            r"curl\s+.+\|\s*sh",
+            r"curl\s+.+\|\s*(sh|bash)",
+            r"wget\s+.+\|\s*(sh|bash)",
         ]
         for pat in risky:
             if re.search(pat, lower):

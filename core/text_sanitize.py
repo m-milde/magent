@@ -7,24 +7,41 @@ from __future__ import annotations
 
 import re
 
-from config import THINK_TAG_PATTERN
+from config import THINK_TAG_NAMES
+
+_THINK_OPEN = re.compile(
+    r"(?i)\b(?:" + "|".join(re.escape(t) for t in THINK_TAG_NAMES) + r")\b"
+)
+_CLOSE_FOR = {
+    name: re.compile(rf"(?i)</{re.escape(name)}>")
+    for name in THINK_TAG_NAMES
+}
 
 
 def strip_think_blocks(text: str) -> str:
-    return re.sub(THINK_TAG_PATTERN, "", text, flags=re.S | re.I).strip()
+    out = text
+    for name in THINK_TAG_NAMES:
+        pat = rf"(?s)<{re.escape(name)}\b.*?(?:</{re.escape(name)}>|$)"
+        out = re.sub(pat, "", out, flags=re.I)
+    return out.strip()
 
 
-_THINK = "think"
-_OPEN_THINK = re.compile(rf"(?i)<{_THINK}\b")
-_CLOSE_THINK = re.compile(rf"(?i)</{_THINK}>")
+def is_reasoning_only_reply(text: str) -> bool:
+    """Model returned content that is entirely inside reasoning tags (no visible answer)."""
+    return bool((text or "").strip()) and not strip_think_blocks(text).strip()
 
 
 def inside_think_block(text: str) -> bool:
     """True while model is still inside an unclosed reasoning block."""
     if not text:
         return False
-    open_m = _OPEN_THINK.search(text)
+    open_m = _THINK_OPEN.search(text)
     if not open_m:
         return False
-    tail = text[open_m.start() :]
-    return _CLOSE_THINK.search(tail) is None
+    # Which tag opened
+    tag = open_m.group(0).lower()
+    for name in THINK_TAG_NAMES:
+        if tag == name.lower():
+            tail = text[open_m.start() :]
+            return _CLOSE_FOR[name].search(tail) is None
+    return False
