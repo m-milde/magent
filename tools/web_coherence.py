@@ -23,6 +23,45 @@ _JS_ID = re.compile(r"""getElementById\s*\(\s*['"]([\w-]+)['"]""", re.I)
 _HTML_ID = re.compile(r"""\bid\s*=\s*["']([\w-]+)["']""", re.I)
 
 
+def local_asset_hrefs(html_text: str) -> list[str]:
+    """Relative .css/.js paths from href/src in HTML (deduped, order preserved)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _LOCAL_ASSET.finditer(html_text):
+        rel = m.group(1).split("?")[0].strip().replace("\\", "/")
+        if rel.startswith(("http://", "https://", "//", "data:")):
+            continue
+        if rel not in seen:
+            seen.add(rel)
+            out.append(rel)
+    return out
+
+
+def find_missing_local_assets(workspace: Path, html_paths: list[str]) -> list[str]:
+    """Local linked assets referenced in HTML that are not yet files on disk."""
+    missing: list[str] = []
+    seen: set[str] = set()
+    for path in html_paths:
+        if Path(path).suffix.lower() not in (".html", ".htm"):
+            continue
+        try:
+            target = resolve_in_workspace(workspace, path)
+            text = target.read_text(encoding="utf-8", errors="replace")
+        except (OSError, PermissionError):
+            continue
+        for rel in local_asset_hrefs(text):
+            if rel in seen:
+                continue
+            seen.add(rel)
+            try:
+                asset = resolve_in_workspace(workspace, rel)
+            except PermissionError:
+                continue
+            if not asset.is_file():
+                missing.append(rel)
+    return missing
+
+
 def expand_web_related_paths(workspace: Path, paths: list[str]) -> set[str]:
     """When HTML is touched, also check linked local JS/CSS (theme bugs span files)."""
     out = {p.replace("\\", "/") for p in paths}

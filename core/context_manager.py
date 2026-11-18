@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
-from core.turn_repair import repair_orphan_tool_calls
+from core.turn_repair import repair_orphan_tool_calls, sanitize_tool_history
 
 from config import (
     CONTEXT_LIMIT_CHARS,
@@ -289,19 +289,32 @@ def _shrink_tool_results(messages: list[dict[str, Any]], max_chars: int) -> list
     return out
 
 
+def _first_user_turn(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for m in messages:
+        if m.get("role") == "user":
+            return m
+    return None
+
+
 def _drop_oldest(messages: list[dict[str, Any]], max_chars: int) -> list[dict[str, Any]]:
     if not messages:
         return messages
     system = messages[0] if messages[0].get("role") == "system" else None
     rest = messages[1:] if system else messages[:]
-    while rest and estimate_message_chars(([system] if system else []) + rest) > max_chars:
+    pinned = _first_user_turn(rest)
+    if pinned is not None:
+        rest = [m for m in rest if m is not pinned]
+    head: list[dict[str, Any]] = []
+    if system:
+        head.append(system)
+    if pinned is not None:
+        head.append(pinned)
+    while rest and estimate_message_chars(head + rest) > max_chars:
         if len(rest) >= 2 and rest[0].get("role") == "assistant" and rest[1].get("role") == "tool":
             rest = rest[2:]
         else:
             rest = rest[1:]
-    if system:
-        return [system] + rest
-    return rest
+    return head + rest
 
 
 def trim_context(
@@ -318,6 +331,7 @@ def trim_context(
     """
     limit = max_chars if max_chars is not None else effective_context_char_limit(model_id)
     messages = repair_orphan_tool_calls(messages)
+    messages = sanitize_tool_history(messages)
     messages = [_repair_message_tool_args(m) if m.get("tool_calls") else m for m in messages]
     messages = _shrink_stale_payloads(messages)
     before = estimate_message_chars(messages)

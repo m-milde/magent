@@ -968,6 +968,7 @@
         <a href="#packages">Package installs</a>
         <a href="#sessions">Sessions &amp; rollback</a>
         <a href="#git-memory">Git &amp; memory</a>
+        <a href="#reliable-prompts">Reliable prompts &amp; GPU</a>
         <a href="#troubleshoot">Troubleshooting</a>
       </div>
 
@@ -1127,7 +1128,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
       <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
-      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, Playwright, toolchain</td></tr>
+      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, <b>tool API smoke</b>, Playwright, toolchain</td></tr>
       <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
     </table></div>
   </div>
@@ -1190,6 +1191,33 @@ Run npm run build and report errors.</pre></div>
   <div class="card">
     <p>In a git repo the agent can call <code>git_status</code>, <code>git_diff</code>, <code>git_log</code>. <code>git_commit</code> requires your confirmation.</p>
     <p>Ask the agent: <i>Update dependencies.md after reading package.json</i> — it should write under <code>.local-agent/project_memory/</code>.</p>
+  </div>
+
+  <h2 class="section-title" id="reliable-prompts">Reliable prompts and small GPUs</h2>
+  <div class="card">
+    <p>mAgent is predictable when the <b>task scope</b>, <b>files on disk</b>, and <b>LM Studio load</b> match what the model can do on your hardware.</p>
+    <h3 style="margin-top:1.25rem;font-size:1.05rem;">Scope in the user prompt</h3>
+  <ul>
+    <li>State a <b>count</b> when it matters: <i>“exactly 2 loaders”</i>, <i>“single page, one animation”</i>.</li>
+    <li>Say <b>which tools</b> for heavy edits: <i>“use edit_file only; no whole-file write_file”</i>.</li>
+    <li>Without a count, “showcase” + “infinite variety” often becomes <b>many demo sections</b> — be explicit.</li>
+  </ul>
+    <h3 style="margin-top:1.25rem;font-size:1.05rem;">Linked HTML assets</h3>
+    <p>If <code>index.html</code> has <code>href</code> / <code>src</code> to local <code>.css</code> or <code>.js</code>, those files must exist in the same turn. mAgent warns on save (<code>linked_assets_missing</code>) and the syntax gate reports <code>FAIL [MISSING FILE]</code> until they are created.</p>
+    <h3 style="margin-top:1.25rem;font-size:1.05rem;">4 GB GPU chunking (e.g. GTX 1050 Ti)</h3>
+    <ul>
+      <li>LM Studio: load <b>one</b> model, lower <b>context length</b> (often <b>8k–16k</b> instead of 128k).</li>
+      <li>Prefer <b>smaller coders</b> (7B Q4) and <code>/doctor</code> — includes a <b>tool API smoke</b> (one <code>list_directory</code> call).</li>
+      <li>Large <code>write_file</code> streams show a status warning from <code>MAGENT_WRITE_FILE_STREAM_WARN_CHARS</code> (default <b>12000</b> chars; set <b>0</b> to disable).</li>
+      <li>After cancel, timeout, or invalid tool JSON, session history trims huge tool blobs via <code>MAGENT_CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS</code> (default <b>25000</b>).</li>
+    </ul>
+    <div class="table-wrap"><table>
+      <tr><th>Environment variable</th><th>Default</th><th>Purpose</th></tr>
+      <tr><td><code>MAGENT_WRITE_FILE_STREAM_WARN_CHARS</code></td><td>12000</td><td>Status warning during large streaming <code>write_file</code></td></tr>
+      <tr><td><code>MAGENT_CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS</code></td><td>25000</td><td>Collapse aborted/failed mega tool args in session history</td></tr>
+      <tr><td><code>MAGENT_DOCTOR_TOOL_SMOKE</code></td><td>1</td><td>Set <code>0</code> to skip tool probe on <code>/doctor</code></td></tr>
+      <tr><td><code>MAGENT_DOCTOR_TOOL_SMOKE_TIMEOUT</code></td><td>90</td><td>Seconds for doctor tool smoke HTTP call</td></tr>
+    </table></div>
   </div>
 
   <h2 class="section-title" id="troubleshoot">If something goes wrong</h2>

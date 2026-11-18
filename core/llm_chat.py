@@ -21,6 +21,7 @@ from config import (
     LLM_MAX_TOKENS,
     LLM_STREAM_INCLUDE_USAGE,
     LLM_TEMPERATURE,
+    WRITE_FILE_STREAM_WARN_CHARS,
 )
 from core.context_manager import estimate_message_chars
 from core.llm_stream_stats import (
@@ -176,6 +177,7 @@ def complete_chat(
     cancelled = False
     stream_started = time.monotonic()
     tool_arg_chars = 0
+    write_file_warned = False
     try:
         for chunk in stream_resp:
             if should_cancel and should_cancel():
@@ -212,6 +214,25 @@ def complete_chat(
                     last_tool_hint = joined
                     if on_live:
                         _emit(f"Preparing tool(s): {', '.join(names)}")
+                if (
+                    WRITE_FILE_STREAM_WARN_CHARS > 0
+                    and on_live
+                    and not write_file_warned
+                ):
+                    for idx in sorted(tool_acc):
+                        fn = tool_acc[idx].get("function") or {}
+                        name = str(fn.get("name") or "")
+                        if name != "write_file":
+                            continue
+                        arg_len = len(str(fn.get("arguments") or ""))
+                        if arg_len >= WRITE_FILE_STREAM_WARN_CHARS:
+                            write_file_warned = True
+                            kb = max(1, arg_len // 1024)
+                            _emit(
+                                f"Large write_file stream (~{kb}KB tool JSON) — "
+                                "can take several minutes on 4GB GPUs; Esc to stop."
+                            )
+                            break
     except Exception as e:
         _close_stream()
         return None, str(e), progress

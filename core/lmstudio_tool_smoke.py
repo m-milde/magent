@@ -1,0 +1,91 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+from __future__ import annotations
+
+from core import lmstudio
+from core.llm_chat import _looks_like_tool_schema_spam
+from config import DOCTOR_TOOL_CALLING_TIMEOUT_SEC, LM_STUDIO_HOST
+
+_LIST_DIR_TOOL = [
+    {
+        "type": "function",
+        "function": {
+            "name": "list_directory",
+            "description": "List files in a workspace directory.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+                "required": ["path"],
+            },
+        },
+    }
+]
+
+
+def doctor_tool_calling_lines(model_id: str) -> list[str]:
+    """One-shot OpenAI-style tool probe for /doctor."""
+    if not lmstudio.is_reachable():
+        return ["Tool API smoke: skip (LM Studio offline)."]
+    body = {
+        "model": model_id,
+        "messages": [
+            {
+                "role": "user",
+                "content": (
+                    'Call list_directory with path "." only. '
+                    "No other tools. No explanation in chat."
+                ),
+            }
+        ],
+        "tools": _LIST_DIR_TOOL,
+        "tool_choice": "auto",
+        "temperature": 0.1,
+        "max_tokens": 256,
+        "stream": False,
+    }
+    try:
+        data = lmstudio._post(
+            f"{LM_STUDIO_HOST}/v1/chat/completions",
+            body,
+            timeout=DOCTOR_TOOL_CALLING_TIMEOUT_SEC,
+        )
+    except Exception as exc:
+        return [
+            f"Tool API smoke: FAIL (HTTP {type(exc).__name__}: {str(exc)[:120]}).",
+            "Check that the model is loaded and Local Server is running.",
+        ]
+
+    choices = data.get("choices") or []
+    if not choices:
+        return ["Tool API smoke: FAIL (empty completion)."]
+    msg = choices[0].get("message") or {}
+    content = (msg.get("content") or "").strip()
+    tool_calls = msg.get("tool_calls") or []
+
+    if tool_calls:
+        fn = (tool_calls[0].get("function") or {}).get("name", "?")
+        return [
+            f"Tool API smoke: OK — tool_calls returned ({fn}).",
+            "mAgent ACT mode can use edit_file / read_file with this load.",
+        ]
+
+    preview = content[:100].replace("\n", " ")
+    if "im_start" in content or "`im_start`" in content or _looks_like_tool_schema_spam(content):
+        return [
+            "Tool API smoke: FAIL — template/JSON spam in chat (no tool_calls).",
+            f"Preview: {preview or '(empty)'}",
+            "Try Qwen2.5-Coder, lower context length (8k–16k), /model sync, reload GGUF.",
+        ]
+    if content:
+        return [
+            "Tool API smoke: FAIL — model replied in chat instead of tool_calls.",
+            f"Preview: {preview}",
+            "This load is unreliable for mAgent file tools.",
+        ]
+    return [
+        "Tool API smoke: FAIL — empty reply with no tool_calls.",
+        "Model may be overloaded or wrong chat template for tools.",
+    ]

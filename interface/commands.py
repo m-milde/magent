@@ -50,7 +50,9 @@ def handle_slash_command(
     args = parts[1:]
 
     if cmd in ("/exit", "/quit"):
-        session.persist()
+        from core.persist_ui import report_persist_to_ui
+
+        report_persist_to_ui(ui, session.persist())
         return CommandResult(True, should_exit=True)
 
     if cmd == "/help":
@@ -98,9 +100,9 @@ def handle_slash_command(
         session._hydrate_token_totals()
         _rebuild_messages(session)
         if session.permission == PermissionMode.FULL:
-            ui.status(
-                "Resumed session had FULL access — use /permissions edit if that was not intended."
-            )
+            from core.resume_safety import FULL_RESUME_NOTICE
+
+            ui.status(FULL_RESUME_NOTICE)
         ui.status(f"Resumed session {rec.id} — verify workspace state before destructive work.")
         return CommandResult(True)
 
@@ -209,16 +211,28 @@ def handle_slash_command(
         ui.status("Syntax toolchain:")
         for line in toolchain_status_lines():
             ui.status(f"  {line}")
-        from config import LLM_TIMEOUT_SEC
+        from config import DOCTOR_TOOL_CALLING_SMOKE, LLM_TIMEOUT_SEC, WRITE_FILE_STREAM_WARN_CHARS
         from core.context_manager import doctor_context_lines
+        from core.lmstudio_tool_smoke import doctor_tool_calling_lines
         from core.model_health import doctor_model_lines
 
         session.trim_messages()
         ui.status(f"LM Studio HTTP timeout: {LLM_TIMEOUT_SEC}s (MAGENT_LLM_TIMEOUT_SEC).")
+        if WRITE_FILE_STREAM_WARN_CHARS > 0:
+            ui.status(
+                f"Large write_file stream warn: ≥{WRITE_FILE_STREAM_WARN_CHARS} chars "
+                "(MAGENT_WRITE_FILE_STREAM_WARN_CHARS)."
+            )
         for line in doctor_context_lines(session.messages):
             ui.status(line)
         for line in doctor_model_lines(session.model_id):
             ui.status(line)
+        if DOCTOR_TOOL_CALLING_SMOKE:
+            ui.status("Running tool API smoke (one LM Studio call)…")
+            for line in doctor_tool_calling_lines(session.model_id):
+                ui.status(line)
+        else:
+            ui.status("Tool API smoke: skipped (MAGENT_DOCTOR_TOOL_SMOKE=0).")
         ctx_tok = lmstudio.model_context_tokens(session.model_id)
         if ctx_tok:
             ui.status(f"LM Studio context length: {ctx_tok} tokens (for {session.model_id}).")

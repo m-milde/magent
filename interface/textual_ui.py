@@ -275,7 +275,10 @@ class TextualAgentUI:
         if not isinstance(report, SyntaxGateReport):
             return
         for line in report.activity_lines():
-            self._activity_line(line)
+            if "[MISSING FILE]" in line:
+                self._activity_line(f"[yellow]{line}[/]")
+            else:
+                self._activity_line(line)
 
     def stream_token(self, token: str) -> None:
         self._write(escape(token))

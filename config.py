@@ -63,6 +63,20 @@ TEXTUAL_SIDEBAR_WIDTH_MIN = 24
 TEXTUAL_SIDEBAR_WIDTH_MAX = 76
 AUTO_ANALYZE_ON_START = True
 
+# Warn in status bar when streaming write_file tool JSON exceeds this many chars (0 = off).
+WRITE_FILE_STREAM_WARN_CHARS = int(os.environ.get("MAGENT_WRITE_FILE_STREAM_WARN_CHARS", "12000"))
+# Collapse giant tool-call arguments in session history after cancel/fail/interrupt.
+CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS = int(
+    os.environ.get("MAGENT_CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS", "25000")
+)
+# Optional live tool-calling probe during /doctor (extra HTTP call to LM Studio).
+DOCTOR_TOOL_CALLING_SMOKE = os.environ.get("MAGENT_DOCTOR_TOOL_SMOKE", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+DOCTOR_TOOL_CALLING_TIMEOUT_SEC = int(os.environ.get("MAGENT_DOCTOR_TOOL_SMOKE_TIMEOUT", "90"))
+
 # Phase A: block turn completion until edited files pass validate_syntax (when a checker exists).
 SYNTAX_GATE_ENABLED = True
 SYNTAX_GATE_MAX_RETRIES = 4
@@ -81,6 +95,8 @@ MAX_WORK_CLAIM_RETRIES = 4
 # Phase C: run .local-agent/verify.yaml hooks after syntax gate (needs FULL for shell).
 VERIFY_GATE_ENABLED = True
 VERIFY_GATE_MAX_RETRIES = 2
+# Separate counter/limit from verify.yaml gate (web smoke used to share VERIFY_GATE_MAX_RETRIES).
+WEB_SMOKE_GATE_MAX_RETRIES = int(os.environ.get("MAGENT_WEB_SMOKE_GATE_MAX_RETRIES", "2"))
 # If True, skip hooks when permission is not FULL (gate still passes). If False, block until FULL.
 VERIFY_GATE_SKIP_WITHOUT_FULL = True
 # If True, show Allow/Deny before verify.yaml (and blocked run_terminal) instead of only skipping.
@@ -108,6 +124,7 @@ SMOKE_GATE_ASK_BEFORE_FIX = True
 SMOKE_GATE_SCOPE_STRICT = True
 
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
+THINK_TAG_NAMES = ("think", "redacted_reasoning", "reasoning")
 _TH = "think"
 THINK_TAG_PATTERN = rf"(?s)<{_TH}>.*?(?:</{_TH}>|$)"
 

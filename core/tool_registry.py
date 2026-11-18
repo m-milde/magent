@@ -14,6 +14,7 @@ from config import PermissionMode
 from core.shell_runtime import shell_name
 from security.backups import BackupStore
 from tools import filesystem as fs_tools
+from tools.web_coherence import find_missing_local_assets
 from tools import git as git_tools
 from tools import terminal as shell_tools
 from tools import verification as verify_tools
@@ -334,6 +335,17 @@ def _attach_syntax_check(workspace: Path, result: dict[str, Any], path: str) -> 
         result["warning"] = (
             "No automatic syntax validator for this file type (valid is unknown — not proof of correctness)."
         )
+    if ext in (".html", ".htm"):
+        missing = find_missing_local_assets(workspace, [path.replace("\\", "/")])
+        if missing:
+            result["linked_assets_missing"] = missing
+            hint = (
+                "HTML references local files not on disk yet: "
+                + ", ".join(missing)
+                + ". Create them with write_file in this turn before finishing."
+            )
+            prior = result.get("warning", "")
+            result["warning"] = f"{prior} {hint}".strip() if prior else hint
     return result
 
 

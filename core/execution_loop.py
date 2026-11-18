@@ -36,6 +36,7 @@ from config import (
     SMOKE_GATE_SCOPE_STRICT,
     VERIFY_GATE_ENABLED,
     VERIFY_GATE_MAX_RETRIES,
+    WEB_SMOKE_GATE_MAX_RETRIES,
     VERIFY_GATE_SKIP_WITHOUT_FULL,
     PROMPT_FOR_FULL_SHELL,
     WORK_CLAIM_GATE_ENABLED,
@@ -44,9 +45,10 @@ from core.llm_chat import complete_chat
 from core import lmstudio
 from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
 from core.llm_errors import friendly_llm_error
-from core.turn_repair import cap_tool_result, repair_orphan_tool_calls
+from core.turn_repair import cap_tool_result, repair_orphan_tool_calls, sanitize_tool_history
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import build_system_prompt_for_turn
+from core.persist_ui import PersistResult
 from core.turn_integrity import (
     collect_target_paths,
     failing_targets,
@@ -83,7 +85,7 @@ from tools.verification import (
 )
 
 
-from core.text_sanitize import strip_think_blocks  # noqa: E402
+from core.text_sanitize import is_reasoning_only_reply, strip_think_blocks  # noqa: E402
 
 
 # Model promised work in prose but returned no tool_calls — common with some local LLMs.
@@ -135,6 +137,15 @@ def tool_call_signature(name: str, arguments: str) -> str:
 
 def identical_tool_call_should_stop(seen_count: int) -> bool:
     return seen_count > MAX_IDENTICAL_TOOL_CALLS
+
+
+def _last_assistant_raw(messages: list[dict[str, Any]]) -> str:
+    for m in reversed(messages):
+        if m.get("role") == "assistant":
+            c = m.get("content")
+            if isinstance(c, str):
+                return c
+    return ""
 
 
 def push_guidance(messages: list[dict[str, Any]], content: str) -> None:
@@ -201,6 +212,7 @@ class AgentSession:
     cancel_event: threading.Event = field(init=False)
     _client_closed: bool = field(default=False, repr=False)
     _turn_messages_backup: list[dict[str, Any]] | None = field(default=None, repr=False)
+    startup_notices: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.client = OpenAI(
@@ -340,10 +352,10 @@ class AgentSession:
         last_user_preview: str | None = None,
         *,
         run: AgentRunResult | None = None,
-    ) -> bool:
-        """Save session. Returns True if transcript was rolled back from a bad failed turn."""
+    ) -> PersistResult:
+        """Save session; report via ``report_persist_to_ui`` when save or rollback matters."""
         if not self.session_record:
-            return False
+            return PersistResult()
         if last_user_preview:
             self.session_record.touch(last_user_preview)
 
@@ -368,9 +380,24 @@ class AgentSession:
         self.session_record.token_completion_out = self.token_totals.completion_out
         self.session_record.token_llm_calls = self.token_totals.llm_calls
         self.session_record.token_uses_estimates = self.token_totals.uses_estimates
-        self.session_record.save()
+        try:
+            self.session_record.save()
+        except OSError as exc:
+            from core.agent_log import log_event
+
+            log_event(f"session persist failed: {exc}", level=40)
+            return PersistResult(
+                rolled_back=rolled_back, save_ok=False, save_error=str(exc)
+            )
+        if run is not None and (run.error is not None or not run.finished):
+            from core.agent_log import log_event
+
+            log_event(
+                f"turn ended error={run.error!r} finished={run.finished} "
+                f"session={self.session_record.id}"
+            )
         self._turn_messages_backup = None
-        return rolled_back
+        return PersistResult(rolled_back=rolled_back)
 
     def run_turn(
         self,
@@ -434,6 +461,7 @@ class AgentSession:
         web_smoke_gate_retries = 0
         verify_gate_retries = 0
         work_claim_retries = 0
+        target_file_gate_retries = 0
         touched_paths: set[str] = set()
         successful_edits = 0
         failed_edits: list[dict[str, str]] = []
@@ -477,6 +505,7 @@ class AgentSession:
                         should_cancel=self.cancel_event.is_set,
                     )
                     if self.cancel_event.is_set():
+                        self.messages = sanitize_tool_history(self.messages)
                         self.messages = repair_orphan_tool_calls(self.messages)
                         return AgentRunResult(
                             False,
@@ -500,6 +529,7 @@ class AgentSession:
                     if not llm_err and message is not None:
                         self._note_llm_usage(ui, llm_progress)
                     if self.cancel_event.is_set() or llm_err == "Cancelled":
+                        self.messages = sanitize_tool_history(self.messages)
                         self.messages = repair_orphan_tool_calls(self.messages)
                         return AgentRunResult(
                             False,
@@ -508,6 +538,7 @@ class AgentSession:
                             error="Turn cancelled.",
                         )
                     if llm_err:
+                        self.messages = sanitize_tool_history(self.messages)
                         self.messages = repair_orphan_tool_calls(self.messages)
                         return AgentRunResult(
                             False,
@@ -821,20 +852,20 @@ class AgentSession:
                             not SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
                         ):
                             user_fix = True
-                        if user_fix and web_smoke_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                        if user_fix and web_smoke_gate_retries < WEB_SMOKE_GATE_MAX_RETRIES:
                             web_smoke_gate_retries += 1
                             ui.status(
                                 "Web smoke — asking model to fix reported issues…"
                             )
                             ui.activity_note(
-                                f"Web smoke retry {web_smoke_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
+                                f"Web smoke retry {web_smoke_gate_retries}/{WEB_SMOKE_GATE_MAX_RETRIES}"
                             )
                             push_guidance(
                                 self.messages, builtin_web_smoke_nudge_message(web_smoke)
                             )
                             self.trim_messages(ui)
                             continue
-                        if user_fix and web_smoke_gate_retries >= VERIFY_GATE_MAX_RETRIES:
+                        if user_fix and web_smoke_gate_retries >= WEB_SMOKE_GATE_MAX_RETRIES:
                             self.persist(last_user_preview=user_text)
                             return AgentRunResult(
                                 False,
@@ -842,7 +873,7 @@ class AgentSession:
                                 iterations=iteration,
                                 error=(
                                     "Built-in browser smoke still failing after "
-                                    f"{VERIFY_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
+                                    f"{WEB_SMOKE_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
                                 ),
                             )
                         if not user_fix:
@@ -853,6 +884,7 @@ class AgentSession:
                 if VERIFY_GATE_ENABLED and touched_paths:
                     verify_perm = self.permission
                     saved_perm = self.permission
+                    verify_elevated = False
                     if (
                         PROMPT_FOR_FULL_SHELL
                         and not can_run_shell(self.permission)
@@ -873,6 +905,7 @@ class AgentSession:
                             if confirm(prompt_body):
                                 verify_perm = PermissionMode.FULL
                                 self.permission = PermissionMode.FULL
+                                verify_elevated = True
                                 self.refresh_system_prompt()
                                 ui.activity_note(
                                     "FULL approved — running verify.yaml hooks."
@@ -881,18 +914,17 @@ class AgentSession:
                                 ui.activity_note(
                                     "verify.yaml skipped — FULL not approved."
                                 )
-                    verify_report = evaluate_verify_gate(
-                        self.workspace,
-                        touched_paths,
-                        permission=verify_perm,
-                        skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
-                    )
-                    if (
-                        verify_perm == PermissionMode.FULL
-                        and saved_perm != PermissionMode.FULL
-                    ):
-                        self.permission = saved_perm
-                        self.refresh_system_prompt()
+                    try:
+                        verify_report = evaluate_verify_gate(
+                            self.workspace,
+                            touched_paths,
+                            permission=verify_perm,
+                            skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
+                        )
+                    finally:
+                        if verify_elevated:
+                            self.permission = saved_perm
+                            self.refresh_system_prompt()
                     if verify_report.config_path and (
                         verify_report.hooks_run
                         or verify_report.failures
@@ -968,13 +1000,13 @@ class AgentSession:
                     targets |= touched_paths
                     target_failures = failing_targets(self.workspace, targets)
                     if target_failures:
-                        if work_claim_retries < MAX_WORK_CLAIM_RETRIES:
-                            work_claim_retries += 1
+                        if target_file_gate_retries < MAX_WORK_CLAIM_RETRIES:
+                            target_file_gate_retries += 1
                             ui.status(
                                 "Target-file gate: named files still invalid on disk — continuing…"
                             )
                             ui.activity_note(
-                                f"Target-file gate retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}"
+                                f"Target-file gate retry {target_file_gate_retries}/{MAX_WORK_CLAIM_RETRIES}"
                             )
                             push_guidance(
                                 self.messages, target_file_nudge(target_failures)
@@ -1061,6 +1093,25 @@ class AgentSession:
                 self.persist(last_user_preview=user_text)
                 return AgentRunResult(True, assistant_text=final_text, iterations=iteration)
 
+            last_raw = _last_assistant_raw(self.messages)
+            if successful_edits > 0:
+                ui.activity_note(
+                    "Edits and trust gates passed; accepting finish without chat summary."
+                )
+                detail = (
+                    "reasoning-only (hidden tags)"
+                    if is_reasoning_only_reply(last_raw)
+                    else "empty"
+                )
+                self.persist(last_user_preview=user_text)
+                return AgentRunResult(
+                    True,
+                    assistant_text=(
+                        "Task finished — files were updated on disk and verification "
+                        f"passed. The model's last reply was {detail}; see edit diffs above."
+                    ),
+                    iterations=iteration,
+                )
             self.persist(last_user_preview=user_text)
             return AgentRunResult(
                 False,

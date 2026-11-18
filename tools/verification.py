@@ -593,6 +593,18 @@ def syntax_check_path(workspace: Path, path: str) -> dict:
     return tool_validate_syntax(workspace, path)
 
 
+def gate_failure_label(item: dict) -> str:
+    """Short category for activity log (syntax gate / UI)."""
+    if item.get("kind") == "missing_file":
+        return "MISSING FILE"
+    if item.get("language") == "web":
+        return "WEB"
+    path = str(item.get("path") or "")
+    if path.startswith("web "):
+        return "WEB"
+    return "SYNTAX"
+
+
 @dataclass
 class SyntaxGateReport:
     touched: list[str]
@@ -609,9 +621,9 @@ class SyntaxGateReport:
             err = item.get("error") or item.get("errors")
             if isinstance(err, list):
                 err = "; ".join(err[:2])
-            tag = item.get("language") or ""
-            suffix = f" [{tag}]" if tag == "web" else ""
-            lines.append(f"FAIL {item.get('path')}{suffix}: {str(err)[:120]}")
+            label = gate_failure_label(item)
+            path = item.get("path") or "?"
+            lines.append(f"FAIL [{label}] {path}: {str(err)[:120]}")
         for item in self.unknowns:
             lines.append(f"UNKNOWN {item.get('path')}: no built-in checker ({item.get('note', '')[:80]})")
         if self.passed and not self.failures:
@@ -634,7 +646,19 @@ def evaluate_syntax_gate(
     for path in ordered:
         check = syntax_check_path(workspace, path)
         if not check.get("success"):
-            failures.append({"path": path, "error": check.get("error", "validation failed")})
+            err = str(check.get("error", "validation failed"))
+            item: dict = {"path": path, "error": err}
+            if err.startswith("Not a file:"):
+                rel = path
+                if ": " in err:
+                    rel = err.split(": ", 1)[1].strip() or rel
+                item["kind"] = "missing_file"
+                item["error"] = (
+                    f"Missing on disk: {rel}. Create it with write_file only "
+                    "(parent folders are created automatically). "
+                    "Do not rewrite index.html or other files that already passed."
+                )
+            failures.append(item)
             continue
         valid = check.get("valid")
         if valid is False:
@@ -655,12 +679,28 @@ def evaluate_syntax_gate(
     return SyntaxGateReport(touched=ordered, failures=failures, unknowns=unknowns, passed=passed)
 
 
+def _failures_are_missing_files_only(failures: list[dict]) -> bool:
+    if not failures:
+        return False
+    return all(item.get("kind") == "missing_file" for item in failures)
+
+
 def syntax_gate_nudge_message(report: SyntaxGateReport) -> str:
     parts = [
         "Syntax verification blocked finishing this turn. Resolve every item below, then edit and validate_syntax.",
-        "Web FAIL items often need coordinated HTML + CSS + JS fixes (not chat-only summaries).",
-        "",
     ]
+    if _failures_are_missing_files_only(report.failures):
+        parts.append(
+            "Surgical fix: call write_file ONLY for each missing path below — "
+            "scope CSS/JS to classes and sections already present in HTML. "
+            "Do not regenerate the whole project or unrelated files."
+        )
+    else:
+        parts.append(
+            "On gate retry, change only what failed — do not rewrite unrelated files that already passed. "
+            "Web FAIL items often need coordinated HTML + CSS + JS fixes (not chat-only summaries)."
+        )
+    parts.append("")
     for item in report.failures:
         path = item.get("path", "?")
         err = item.get("error") or item.get("errors")
