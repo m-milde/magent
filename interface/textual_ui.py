@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
-from config import ACTIVITY_HEARTBEAT_LOG_SEC, LLM_SHOW_STREAM_TOKENS, MAX_QUEUED_PROMPTS
+import config
+from config import ACTIVITY_HEARTBEAT_LOG_SEC, MAX_QUEUED_PROMPTS
 from core.llm_stream_stats import StreamProgress, format_token_count, progress_status_suffix
 from interface.chat_palette import (
     ACCENT,
@@ -95,7 +96,7 @@ class TextualAgentUI:
         self._context_tokens_est = context_tokens_est
         short = model_id if len(model_id) <= 40 else "…" + model_id[-37:]
         ctx = ""
-        if LLM_SHOW_STREAM_TOKENS and context_tokens_est > 0:
+        if config.LLM_SHOW_STREAM_TOKENS and context_tokens_est > 0:
             ctx = f" · [{FG_DIM}]ctx ~{format_token_count(context_tokens_est)}[/]"
         msg = (
             f"[{ACCENT}]Step {step}[/] · [{FG_DIM}]Waiting for model[/]{ctx} · "
@@ -104,7 +105,7 @@ class TextualAgentUI:
         self._call_ui(self.app.set_activity_busy, True, msg)
         ctx_note = (
             f" · context ~{format_token_count(context_tokens_est)} tok (est.)"
-            if LLM_SHOW_STREAM_TOKENS and context_tokens_est
+            if config.LLM_SHOW_STREAM_TOKENS and context_tokens_est
             else ""
         )
         self._activity_line(f"Step {step}: calling LM Studio ({short}){ctx_note}")
@@ -121,7 +122,7 @@ class TextualAgentUI:
         self._last_live_hint = short
         self._last_progress = progress
         tok = ""
-        if LLM_SHOW_STREAM_TOKENS and progress:
+        if config.LLM_SHOW_STREAM_TOKENS and progress:
             suffix = progress_status_suffix(progress)
             if suffix:
                 tok = f" · [{FG_DIM}]{escape(suffix)}[/]"
@@ -174,7 +175,7 @@ class TextualAgentUI:
         hint = self._last_live_hint or "waiting for first tokens…"
         short = hint if len(hint) <= 80 else hint[:79] + "…"
         tok = ""
-        if LLM_SHOW_STREAM_TOKENS:
+        if config.LLM_SHOW_STREAM_TOKENS:
             if self._last_progress:
                 suffix = progress_status_suffix(self._last_progress)
                 if suffix:
@@ -198,7 +199,7 @@ class TextualAgentUI:
             self._activity_line(nudge)
 
     def llm_wait_end(self) -> None:
-        if LLM_SHOW_STREAM_TOKENS and self._last_progress:
+        if config.LLM_SHOW_STREAM_TOKENS and self._last_progress:
             p = self._last_progress
             out = p.completion_display()
             spd = p.speed_display()
@@ -308,11 +309,15 @@ class TextualAgentUI:
         modified_paths: list[str],
         trust,
         path_crosscheck: str | None = None,
+        explore_read_turn: bool = False,
     ) -> None:
         from core.turn_completion import format_turn_completion_block
 
         block = format_turn_completion_block(
-            modified_paths, trust, path_crosscheck=path_crosscheck
+            modified_paths,
+            trust,
+            path_crosscheck=path_crosscheck,
+            explore_read_turn=explore_read_turn,
         )
         self._write(f"\n[bold {SUCCESS}]Completion[/]\n[{FG_MUTED}]{escape(block)}[/]\n")
 
@@ -396,6 +401,7 @@ class TextualAgentUI:
         self._write(
             f"\n[bold {LABEL_AGENT}]Commands[/] [{d}](type at the prompt)[/]\n\n"
             f"[{c}]/help[/]  [{c}]/doctor[/]  [{c}]/smoke[/]  [{c}]/verify[/]  [{c}]/status[/]  "
+            f"[{c}]/settings[/]  "
             f"[{c}]/plan[/]  [{c}]/ask[/]  [{c}]/act[/]  "
             f"[{c}]/attach[/]  [{c}]/model[/]  [{c}]/workspace[/]  [{c}]/permissions[/]\n"
             f"[{c}]/clear[/]  [{c}]/new[/]  [{c}]/sessions[/]  [{c}]/resume[/]  "

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -35,12 +36,15 @@ class ToolchainCapabilities:
     esbuild: str | None
     npx_tsc: bool
     npx_esbuild: bool
+    eslint: str | None
+    npx_eslint: bool
 
     def summary_lines(self) -> list[str]:
         lines = [
             f"Node.js: {self.node or 'not found'}",
             f"tsc: {self.tsc or ('npx (cached)' if self.npx_tsc else 'not found')}",
             f"esbuild: {self.esbuild or ('npx (cached)' if self.npx_esbuild else 'not found')}",
+            f"eslint: {self.eslint or ('npx (cached)' if self.npx_eslint else 'not found')}",
         ]
         return lines
 
@@ -50,8 +54,10 @@ def get_toolchain_capabilities() -> ToolchainCapabilities:
     node = shutil.which("node")
     tsc = shutil.which("tsc")
     esbuild = shutil.which("esbuild")
+    eslint = shutil.which("eslint")
     npx_tsc = False
     npx_esbuild = False
+    npx_eslint = False
     if node and not tsc:
         npx_tsc = _probe(["npx", "--no-install", "tsc", "--version"])
         if not npx_tsc:
@@ -60,12 +66,18 @@ def get_toolchain_capabilities() -> ToolchainCapabilities:
         npx_esbuild = _probe(["npx", "--no-install", "esbuild", "--version"])
         if not npx_esbuild:
             npx_esbuild = _probe(["npx", "esbuild", "--version"])
+    if node and not eslint:
+        npx_eslint = _probe(["npx", "--no-install", "eslint", "--version"])
+        if not npx_eslint:
+            npx_eslint = _probe(["npx", "eslint", "--version"])
     return ToolchainCapabilities(
         node=node,
         tsc=tsc,
         esbuild=esbuild,
         npx_tsc=npx_tsc,
         npx_esbuild=npx_esbuild,
+        eslint=eslint,
+        npx_eslint=npx_eslint,
     )
 
 
@@ -91,6 +103,50 @@ def resolve_esbuild_argv() -> list[str] | None:
         return [caps.esbuild]
     if caps.node and caps.npx_esbuild:
         return ["npx", "esbuild"]
+    return None
+
+
+_ESLINT_CONFIG_NAMES = (
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "eslint.config.cjs",
+    ".eslintrc",
+    ".eslintrc.json",
+    ".eslintrc.js",
+    ".eslintrc.cjs",
+    ".eslintrc.yaml",
+    ".eslintrc.yml",
+)
+
+
+def workspace_has_eslint_config(workspace: Path) -> bool:
+    root = workspace.resolve()
+    for name in _ESLINT_CONFIG_NAMES:
+        if (root / name).is_file():
+            return True
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            data = json.loads(pkg.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("eslintConfig"):
+                return True
+        except (OSError, json.JSONDecodeError):
+            pass
+    return False
+
+
+def resolve_project_eslint(workspace: Path) -> list[str] | None:
+    caps = get_toolchain_capabilities()
+    if not caps.node:
+        return None
+    win = sys.platform == "win32"
+    local = workspace.resolve() / "node_modules" / ".bin" / ("eslint.cmd" if win else "eslint")
+    if local.is_file():
+        return [str(local)]
+    if caps.eslint:
+        return [caps.eslint]
+    if caps.npx_eslint:
+        return ["npx", "eslint"]
     return None
 
 

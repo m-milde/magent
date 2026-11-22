@@ -177,12 +177,16 @@ class OverlayCollectUI(AgentUI):
         modified_paths: list[str],
         trust,
         path_crosscheck: str | None = None,
+        explore_read_turn: bool = False,
     ) -> None:
         from core.turn_completion import format_turn_completion_block
 
         self.status(
             format_turn_completion_block(
-                modified_paths, trust, path_crosscheck=path_crosscheck
+                modified_paths,
+                trust,
+                path_crosscheck=path_crosscheck,
+                explore_read_turn=explore_read_turn,
             )[:500]
         )
 

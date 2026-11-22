@@ -15,40 +15,15 @@ from typing import Any
 
 from openai import OpenAI
 
+import config
 from config import (
     LLM_TIMEOUT_SEC,
     LM_STUDIO_API_KEY,
     LM_STUDIO_BASE_URL,
-    MAX_AGENT_ITERATIONS,
-    TURN_BUDGET_WARN_RATIO,
-    TYPECHECK_GATE_ENABLED,
-    TYPECHECK_GATE_MAX_RETRIES,
-    PermissionMode,
-    SYNTAX_GATE_ENABLED,
-    SYNTAX_GATE_MAX_RETRIES,
     MAX_WORK_CLAIM_RETRIES,
-    SHOW_EDIT_DIFF_ON_SAVE,
-    SYNTAX_GATE_STRICT_UNKNOWN,
-    TARGET_FILE_GATE_ENABLED,
-    DELIVERY_GATE_ENABLED,
-    LLM_STREAM_RESPONSE,
-    BUILTIN_WEB_SMOKE_ENABLED,
-    BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
-    BUILTIN_WEB_SMOKE_VISION_REVIEW,
-    BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT,
-    BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT,
-    BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
-    SMOKE_GATE_ASK_BEFORE_FIX,
-    SMOKE_GATE_SCOPE_STRICT,
-    VERIFY_GATE_ENABLED,
-    VERIFY_GATE_MAX_RETRIES,
+    PermissionMode,
+    TURN_BUDGET_WARN_RATIO,
     WEB_SMOKE_GATE_MAX_RETRIES,
-    VERIFY_GATE_SKIP_WITHOUT_FULL,
-    PROMPT_FOR_FULL_SHELL,
-    WORK_CLAIM_GATE_ENABLED,
-    READ_BEFORE_EDIT_ENABLED,
-    READ_BEFORE_EDIT_ALLOW_CREATE,
-    READ_BEFORE_EDIT_GATE_ON_COMPLETE,
 )
 from core.llm_chat import complete_chat
 from core import lmstudio
@@ -77,6 +52,7 @@ from core.turn_integrity import (
     delivery_gate_nudge,
     snapshot_file_digests_for_delivery,
     target_file_nudge,
+    user_explore_read_intent,
     user_fix_intent,
     smoke_should_auto_retry,
     smoke_vision_skip_blocks_turn,
@@ -328,8 +304,12 @@ class AgentSession:
         turn_trust: TurnTrustReport,
         iteration: int,
     ) -> AgentRunResult:
+        explore = self.ask_mode or user_explore_read_intent(user_text)
         cross = assistant_disk_path_crosscheck(
-            assistant_text, touched_paths, self.workspace
+            assistant_text,
+            touched_paths,
+            self.workspace,
+            explore_read_turn=explore,
         )
         out_text = assistant_text
         if cross:
@@ -347,6 +327,7 @@ class AgentSession:
             modified_paths=modified,
             trust=turn_trust,
             path_crosscheck=cross,
+            explore_read_turn=explore,
         )
         self.last_turn_trust = turn_trust
         self.persist(last_user_preview=user_text)
@@ -537,12 +518,12 @@ class AgentSession:
 
         ui.begin_turn_activity()
         try:
-            warn_at = max(1, int(MAX_AGENT_ITERATIONS * TURN_BUDGET_WARN_RATIO))
-            for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
+            warn_at = max(1, int(config.MAX_AGENT_ITERATIONS * TURN_BUDGET_WARN_RATIO))
+            for iteration in range(1, config.MAX_AGENT_ITERATIONS + 1):
                 ui.iteration_start(iteration)
                 if iteration >= warn_at:
                     ui.activity_note(
-                        f"Turn budget {iteration}/{MAX_AGENT_ITERATIONS} — "
+                        f"Turn budget {iteration}/{config.MAX_AGENT_ITERATIONS} — "
                         "finish or use smaller apply_patch/edit steps."
                     )
                 ctx_est = chars_to_token_estimate(estimate_message_chars(self.messages))
@@ -560,7 +541,7 @@ class AgentSession:
                 pulse = threading.Thread(target=_heartbeat, daemon=True)
                 pulse.start()
                 try:
-                    use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
+                    use_stream = bool(self.streaming and config.LLM_STREAM_RESPONSE)
 
                     def _on_live(hint: str, progress) -> None:
                         if hasattr(ui, "llm_live_preview"):
@@ -723,8 +704,8 @@ class AgentSession:
                             result: dict[str, Any]
                             blocked: str | None = None
                             if (
-                                READ_BEFORE_EDIT_ENABLED
-                                and name in ("edit_file", "write_file")
+                                config.READ_BEFORE_EDIT_ENABLED
+                                and name in ("edit_file", "write_file", "apply_patch")
                                 and tool_path
                             ):
                                 blocked = read_before_edit_block_reason(
@@ -732,7 +713,7 @@ class AgentSession:
                                     tool_path,
                                     paths_read_this_turn,
                                     tool=name,
-                                    allow_create_without_read=READ_BEFORE_EDIT_ALLOW_CREATE,
+                                    allow_create_without_read=config.READ_BEFORE_EDIT_ALLOW_CREATE,
                                 )
                             if blocked:
                                 ui.activity_note(
@@ -745,14 +726,54 @@ class AgentSession:
                                     "path": tool_path,
                                 }
                             else:
-                                result = cap_tool_result(
-                                    name, execute_tool(name, args, ctx)
-                                )
+                                preview_ok = True
+                                if (
+                                    config.EDIT_PREVIEW_ENABLED
+                                    and name in ("write_file", "edit_file", "apply_patch")
+                                    and tool_path
+                                    and hasattr(ui, "confirm_action")
+                                ):
+                                    from tools.edit_preview import (
+                                        build_edit_preview,
+                                        format_preview_confirm_body,
+                                    )
+
+                                    try:
+                                        arg_dict = json.loads(args)
+                                    except json.JSONDecodeError:
+                                        arg_dict = {}
+                                    preview = build_edit_preview(
+                                        self.workspace, name, arg_dict
+                                    )
+                                    if preview.get("success"):
+                                        ui.show_edit_diff(preview)
+                                        ui.activity_note(
+                                            f"Edit preview {name} → {tool_path} "
+                                            f"({preview.get('summary', '')})"
+                                        )
+                                        preview_ok = ui.confirm_action(
+                                            format_preview_confirm_body(preview)
+                                        )
+                                    elif blocked is None:
+                                        ui.activity_note(
+                                            f"Edit preview skipped: {preview.get('error', '?')}"
+                                        )
+                                if not preview_ok:
+                                    result = {
+                                        "success": False,
+                                        "error": "Edit preview rejected by user.",
+                                        "preview_rejected": True,
+                                        "path": tool_path,
+                                    }
+                                else:
+                                    result = cap_tool_result(
+                                        name, execute_tool(name, args, ctx)
+                                    )
                             if name == "read_file" and result.get("success"):
                                 record_path_read(paths_read_this_turn, tool_path)
                             if (
                                 name == "run_terminal"
-                                and PROMPT_FOR_FULL_SHELL
+                                and config.PROMPT_FOR_FULL_SHELL
                                 and not result.get("success")
                                 and not can_run_shell(ctx.permission)
                                 and "FULL ACCESS" in str(result.get("error", ""))
@@ -817,7 +838,7 @@ class AgentSession:
                                     )
                         ui.tool_result(name, result)
                         if (
-                            SHOW_EDIT_DIFF_ON_SAVE
+                            config.SHOW_EDIT_DIFF_ON_SAVE
                             and name in EDIT_TOUCH_TOOLS
                             and result.get("success")
                         ):
@@ -858,24 +879,24 @@ class AgentSession:
                     ui.assistant_message(assistant_content)
                 final_text = assistant_content
 
-                if SYNTAX_GATE_ENABLED and touched_paths:
+                if config.SYNTAX_GATE_ENABLED and touched_paths:
                     gate_report = evaluate_syntax_gate(
                         self.workspace,
                         touched_paths,
-                        strict_unknown=SYNTAX_GATE_STRICT_UNKNOWN,
+                        strict_unknown=config.SYNTAX_GATE_STRICT_UNKNOWN,
                     )
                     ui.syntax_gate_summary(gate_report)
                     if gate_report.passed:
                         turn_trust.syntax = "passed"
                     if not gate_report.passed:
                         gate_blocked = True
-                        if syntax_gate_retries < SYNTAX_GATE_MAX_RETRIES:
+                        if syntax_gate_retries < config.SYNTAX_GATE_MAX_RETRIES:
                             syntax_gate_retries += 1
                             ui.status(
                                 "Syntax gate blocked completion — asking model to fix errors…"
                             )
                             ui.activity_note(
-                                f"Syntax gate retry {syntax_gate_retries}/{SYNTAX_GATE_MAX_RETRIES}"
+                                f"Syntax gate retry {syntax_gate_retries}/{config.SYNTAX_GATE_MAX_RETRIES}"
                             )
                             push_guidance(
                                 self.messages, syntax_gate_nudge_message(gate_report)
@@ -889,11 +910,11 @@ class AgentSession:
                             iterations=iteration,
                             error=(
                                 "Syntax verification still failing on edited files after "
-                                f"{SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
+                                f"{config.SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
                             ),
                         )
 
-                if TYPECHECK_GATE_ENABLED and touched_paths:
+                if config.TYPECHECK_GATE_ENABLED and touched_paths:
                     from tools.project_diagnostics import evaluate_project_typecheck
 
                     tc_report = evaluate_project_typecheck(self.workspace, touched_paths)
@@ -902,14 +923,14 @@ class AgentSession:
                             f"Typecheck gate: passed ({tc_report.tsconfig or 'tsc'})"
                         )
                     if tc_report.ran and not tc_report.passed:
-                        if typecheck_gate_retries < TYPECHECK_GATE_MAX_RETRIES:
+                        if typecheck_gate_retries < config.TYPECHECK_GATE_MAX_RETRIES:
                             typecheck_gate_retries += 1
                             ui.status(
                                 "Typecheck gate blocked completion — fix TypeScript errors…"
                             )
                             ui.activity_note(
                                 f"Typecheck retry {typecheck_gate_retries}/"
-                                f"{TYPECHECK_GATE_MAX_RETRIES}"
+                                f"{config.TYPECHECK_GATE_MAX_RETRIES}"
                             )
                             push_guidance(self.messages, tc_report.nudge_message())
                             self.trim_messages(ui)
@@ -921,24 +942,24 @@ class AgentSession:
                             iterations=iteration,
                             error=(
                                 "Project tsc --noEmit still failing after "
-                                f"{TYPECHECK_GATE_MAX_RETRIES} retries."
+                                f"{config.TYPECHECK_GATE_MAX_RETRIES} retries."
                             ),
                         )
 
-                if BUILTIN_WEB_SMOKE_ENABLED and touched_paths:
+                if config.BUILTIN_WEB_SMOKE_ENABLED and touched_paths:
                     web_smoke = evaluate_builtin_web_smoke(
                         self.workspace,
                         touched_paths,
-                        skip_if_unavailable=BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
+                        skip_if_unavailable=config.BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
                     )
                     if (
                         web_smoke.passed
-                        and BUILTIN_WEB_SMOKE_VISION_REVIEW
+                        and config.BUILTIN_WEB_SMOKE_VISION_REVIEW
                         and web_smoke.artifacts
                         and (
                             user_visual_qa_intent(user_text)
                             or (
-                                BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
+                                config.BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
                                 and touched_includes_web_surface(touched_paths)
                             )
                         )
@@ -958,16 +979,16 @@ class AgentSession:
                         web_touched = touched_includes_web_surface(touched_paths)
                         if smoke_vision_skip_blocks_turn(
                             vision,
-                            skip_non_vlm=BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
+                            skip_non_vlm=config.BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
                             require_vision_on_web_edit=(
-                                BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT
-                                and BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
+                                config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT
+                                and config.BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
                             ),
                             web_surface_touched=web_touched,
                         ):
                             hint = (
                                 "Load a vision-capable model in LM Studio for HTML/CSS work, "
-                                "or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
+                                "or set config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
                             )
                             web_smoke.passed = False
                             web_smoke.failures.append(
@@ -987,7 +1008,7 @@ class AgentSession:
                         scoped_retry = smoke_should_auto_retry(user_text)
                         confirm = getattr(ui, "confirm_action", None)
                         user_fix = False
-                        if SMOKE_GATE_ASK_BEFORE_FIX and confirm:
+                        if config.SMOKE_GATE_ASK_BEFORE_FIX and confirm:
                             ui.status(
                                 "Browser check found issues — Allow/Deny to fix or finish."
                             )
@@ -998,10 +1019,10 @@ class AgentSession:
                                 confirm(format_smoke_user_choice_prompt(web_smoke))
                             )
                         elif (
-                            not SMOKE_GATE_ASK_BEFORE_FIX
-                            and not SMOKE_GATE_SCOPE_STRICT
+                            not config.SMOKE_GATE_ASK_BEFORE_FIX
+                            and not config.SMOKE_GATE_SCOPE_STRICT
                         ) or (
-                            not SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
+                            not config.SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
                         ):
                             user_fix = True
                         if user_fix and web_smoke_gate_retries < WEB_SMOKE_GATE_MAX_RETRIES:
@@ -1037,12 +1058,12 @@ class AgentSession:
                     elif web_smoke.skipped:
                         turn_trust.web_smoke = "skipped"
 
-                if VERIFY_GATE_ENABLED and touched_paths:
+                if config.VERIFY_GATE_ENABLED and touched_paths:
                     verify_perm = self.permission
                     saved_perm = self.permission
                     verify_elevated = False
                     if (
-                        PROMPT_FOR_FULL_SHELL
+                        config.PROMPT_FOR_FULL_SHELL
                         and not can_run_shell(self.permission)
                     ):
                         prompt_body = format_verify_full_access_prompt(
@@ -1075,7 +1096,7 @@ class AgentSession:
                             self.workspace,
                             touched_paths,
                             permission=verify_perm,
-                            skip_without_full=VERIFY_GATE_SKIP_WITHOUT_FULL,
+                            skip_without_full=config.VERIFY_GATE_SKIP_WITHOUT_FULL,
                         )
                     finally:
                         if verify_elevated:
@@ -1088,13 +1109,13 @@ class AgentSession:
                     ):
                         ui.verify_gate_summary(verify_report)
                     if not verify_report.passed:
-                        if verify_gate_retries < VERIFY_GATE_MAX_RETRIES:
+                        if verify_gate_retries < config.VERIFY_GATE_MAX_RETRIES:
                             verify_gate_retries += 1
                             ui.status(
                                 "Verify gate blocked completion — asking model to fix or explain…"
                             )
                             ui.activity_note(
-                                f"Verify gate retry {verify_gate_retries}/{VERIFY_GATE_MAX_RETRIES}"
+                                f"Verify gate retry {verify_gate_retries}/{config.VERIFY_GATE_MAX_RETRIES}"
                             )
                             push_guidance(
                                 self.messages, verify_gate_nudge_message(verify_report)
@@ -1108,7 +1129,7 @@ class AgentSession:
                             iterations=iteration,
                             error=(
                                 "Project verify.yaml hooks still failing after "
-                                f"{VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
+                                f"{config.VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
                             ),
                         )
                     if verify_report.passed:
@@ -1118,8 +1139,8 @@ class AgentSession:
 
                 if (
                     not self.ask_mode
-                    and READ_BEFORE_EDIT_GATE_ON_COMPLETE
-                    and READ_BEFORE_EDIT_ENABLED
+                    and config.READ_BEFORE_EDIT_GATE_ON_COMPLETE
+                    and config.READ_BEFORE_EDIT_ENABLED
                     and successful_edits > 0
                 ):
                     rb_issues = read_before_edit_gate_issues(
@@ -1153,7 +1174,7 @@ class AgentSession:
 
                 if (
                     not self.ask_mode
-                    and DELIVERY_GATE_ENABLED
+                    and config.DELIVERY_GATE_ENABLED
                     and successful_edits > 0
                 ):
                     delivery_issues = delivery_gate_issues(
@@ -1196,7 +1217,7 @@ class AgentSession:
 
                 if (
                     not self.ask_mode
-                    and WORK_CLAIM_GATE_ENABLED
+                    and config.WORK_CLAIM_GATE_ENABLED
                     and work_claim_without_disk_edit(
                         user_text,
                         final_text,
@@ -1229,7 +1250,7 @@ class AgentSession:
                         ),
                     )
 
-                if not self.ask_mode and TARGET_FILE_GATE_ENABLED and (
+                if not self.ask_mode and config.TARGET_FILE_GATE_ENABLED and (
                     user_fix_intent(user_text) or touched_paths or _DONE_HINT.search(final_text)
                 ):
                     targets = collect_target_paths(
@@ -1362,8 +1383,8 @@ class AgentSession:
             return AgentRunResult(
                 False,
                 assistant_text=final_text,
-                iterations=MAX_AGENT_ITERATIONS,
-                error=f"Stopped after {MAX_AGENT_ITERATIONS} tool steps (safety limit).",
+                iterations=config.MAX_AGENT_ITERATIONS,
+                error=f"Stopped after {config.MAX_AGENT_ITERATIONS} tool steps (safety limit).",
             )
         finally:
             ui.end_turn_activity()
@@ -1418,7 +1439,7 @@ class AgentSession:
         try:
             ctx_est = chars_to_token_estimate(estimate_message_chars(plan_messages))
             ui.llm_wait_start(1, self.model_id, context_tokens_est=ctx_est)
-            use_stream = bool(self.streaming and LLM_STREAM_RESPONSE)
+            use_stream = bool(self.streaming and config.LLM_STREAM_RESPONSE)
 
             def _plan_live(hint: str, progress) -> None:
                 if hasattr(ui, "llm_live_preview"):

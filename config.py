@@ -91,6 +91,18 @@ TYPECHECK_GATE_ENABLED = os.environ.get("MAGENT_TYPECHECK_GATE", "1").lower() no
     "no",
 )
 TYPECHECK_GATE_MAX_RETRIES = int(os.environ.get("MAGENT_TYPECHECK_GATE_MAX_RETRIES", "2"))
+# When eslint config exists, run eslint on touched JS/TS during the syntax gate.
+ESLINT_GATE_ENABLED = os.environ.get("MAGENT_ESLINT_GATE", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+# Optional: confirm each write_file / edit_file / apply_patch with a dry-run diff first.
+EDIT_PREVIEW_ENABLED = os.environ.get("MAGENT_EDIT_PREVIEW", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 # Show unified diff in the chat log after write_file / edit_file (Cursor-style +/- summary).
 SHOW_EDIT_DIFF_ON_SAVE = True

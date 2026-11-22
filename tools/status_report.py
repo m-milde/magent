@@ -9,15 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from config import (
-    BUILTIN_WEB_SMOKE_ENABLED,
-    BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT,
-    DELIVERY_GATE_ENABLED,
-    MAX_AGENT_ITERATIONS,
-    READ_BEFORE_EDIT_ENABLED,
-    SYNTAX_GATE_ENABLED,
-    TYPECHECK_GATE_ENABLED,
-)
+import config
 from core.turn_completion import TurnTrustReport
 from core.vision import model_supports_vision
 from memory.project_rules import RULE_CANDIDATES
@@ -25,16 +17,22 @@ from memory.project_rules import RULE_CANDIDATES
 
 def trust_config_lines() -> list[str]:
     return [
-        f"Syntax gate: {'on' if SYNTAX_GATE_ENABLED else 'off'}",
-        f"Typecheck gate (tsc): {'on' if TYPECHECK_GATE_ENABLED else 'off'}",
-        f"Delivery gate: {'on' if DELIVERY_GATE_ENABLED else 'off'}",
-        f"Read-before-edit: {'on' if READ_BEFORE_EDIT_ENABLED else 'off'}",
-        f"Web smoke: {'on' if BUILTIN_WEB_SMOKE_ENABLED else 'off'}",
+        f"Syntax gate: {'on' if config.SYNTAX_GATE_ENABLED else 'off'}",
+        f"Typecheck gate (tsc): {'on' if config.TYPECHECK_GATE_ENABLED else 'off'}",
+        f"ESLint in syntax gate: {'on' if config.ESLINT_GATE_ENABLED else 'off'}",
+        f"Edit preview before write: {'on' if config.EDIT_PREVIEW_ENABLED else 'off'}",
+        f"Delivery gate: {'on' if config.DELIVERY_GATE_ENABLED else 'off'}",
+        f"Read-before-edit: {'on' if config.READ_BEFORE_EDIT_ENABLED else 'off'}",
+        f"Web smoke: {'on' if config.BUILTIN_WEB_SMOKE_ENABLED else 'off'}",
         (
             "Vision required on web edit: "
-            + ("yes" if BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT else "no (4GB-friendly)")
+            + (
+                "yes"
+                if config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT
+                else "no (4GB-friendly)"
+            )
         ),
-        f"Max agent steps per turn: {MAX_AGENT_ITERATIONS}",
+        f"Max agent steps per turn: {config.MAX_AGENT_ITERATIONS}",
     ]
 
 

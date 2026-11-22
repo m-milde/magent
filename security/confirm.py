@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 
-from config import SHELL_CONFIRM_EVERY
+import config
 from security.package_install import format_package_install_prompt, parse_install_command
 from security.permissions import can_run_shell
 from security.protected_paths import protected_path_reason
@@ -16,7 +16,7 @@ from security.protected_paths import protected_path_reason
 
 def _tool_path_candidates(name: str, args: dict) -> list[str]:
     paths: list[str] = []
-    if name in ("write_file", "edit_file", "delete_file"):
+    if name in ("write_file", "edit_file", "apply_patch", "delete_file"):
         paths.append(str(args.get("path", "") or ""))
     elif name == "rename_file":
         paths.append(str(args.get("old_path", "") or ""))
@@ -82,7 +82,7 @@ def tool_needs_confirmation(
         if len(cmd) > 400:
             return True, "Long shell command", None
         if (
-            SHELL_CONFIRM_EVERY
+            config.SHELL_CONFIRM_EVERY
             and permission is not None
             and can_run_shell(permission)
             and cmd

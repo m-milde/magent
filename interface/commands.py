@@ -43,6 +43,7 @@ _PASSIVE_SLASH: frozenset[str] = frozenset(
         "/history",
         "/memory",
         "/status",
+        "/settings",
         "/diff",
     }
 )
@@ -321,6 +322,58 @@ def handle_slash_command(
         elif args:
             matched = hooks_for_edit(hooks, args)
             ui.status(f"Hooks matching {args}: {len(matched)}")
+        return CommandResult(True)
+
+    if cmd == "/settings":
+        from core.user_settings import (
+            SETTING_REGISTRY,
+            get_value,
+            reset_to_defaults,
+            set_value,
+            _spec_by_key,
+        )
+
+        if args and args[0].lower() == "reset":
+            reset_to_defaults()
+            session.refresh_system_prompt()
+            ui.status("Settings reset to defaults. Textual UI: use sidebar switches or Ctrl+Shift+S.")
+            return CommandResult(True)
+        if len(args) >= 2:
+            key = args[0].lower()
+            spec = _spec_by_key().get(key)
+            if not spec:
+                for s in SETTING_REGISTRY:
+                    if s.config_name.lower() == key:
+                        spec = s
+                        break
+            if not spec:
+                ui.error(f"Unknown setting {args[0]!r}. Use /settings for keys.")
+                return CommandResult(True)
+            raw = args[1].lower()
+            if spec.kind == "bool":
+                val = raw in ("1", "on", "true", "yes")
+            else:
+                try:
+                    val = int(args[1])
+                except ValueError:
+                    ui.error(f"Need integer for {spec.key}: {spec.int_choices}")
+                    return CommandResult(True)
+            set_value(spec, val)
+            if spec.config_name == "SYSTEM_PROMPT_WEB_RULES":
+                session.refresh_system_prompt()
+            ui.status(f"{spec.label} → {get_value(spec)}")
+            return CommandResult(True)
+        by_cat: dict[str, list] = {}
+        for s in SETTING_REGISTRY:
+            by_cat.setdefault(s.category, []).append(s)
+        for cat, specs in by_cat.items():
+            ui.status(f"── {cat} ──")
+            for s in specs:
+                ui.status(f"  {s.key} = {get_value(s)}  ({s.label})")
+        ui.status(
+            "Change: /settings <key> on|off|<int>  ·  /settings reset  ·  "
+            "Textual UI: left sidebar (persisted in .local-agent/ui_settings.json)"
+        )
         return CommandResult(True)
 
     if cmd == "/status":

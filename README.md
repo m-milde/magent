@@ -74,10 +74,13 @@ magent -w "E:\path\to\project"
 - **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`
-- **Permissions** (`/permissions`): read-only → edit → full (PowerShell)
+- **Permissions** (`/permissions`): read-only → edit → full (shell needs **full**)
+- **`/settings`** — list/toggle trust gates and smoke options (saved in `.local-agent/ui_settings.json`; no sidebar clutter)
 - **Syntax gate (Phase A)** + **validators (Phase B)** — universal lint, py/js/css/html, React TS via `tsc`/esbuild; `/status` shows toolchain. See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for Phases C–E.
 - **Edit diffs** — after `write_file` / `edit_file` / `apply_patch`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
 - **`apply_patch`** — unified-diff hunks for surgical multi-line edits; **`outline_file`** for quick HTML/CSS/JS structure; project rules from `.local-agent/rules.md` or `AGENTS.md`
+- **ESLint in syntax gate** — when the repo has eslint config, touched `.js`/`.ts` files are linted at gate time (`MAGENT_ESLINT_GATE=0` to disable)
+- **Edit preview** — optional `MAGENT_EDIT_PREVIEW=1`: unified diff + Apply/Reject before each write/edit/patch
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
 - **Context trim** — shrinks old tool output, sizes limit from LM Studio when possible; warns in status when full
 - **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart

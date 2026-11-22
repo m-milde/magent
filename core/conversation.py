@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from config import PermissionMode, SYSTEM_PROMPT_WEB_RULES
+import config
+from config import PermissionMode
 from core.shell_runtime import shell_name
 from memory.global_memory import load_global_memory
 from memory.project_memory import load_project_memory_summary
@@ -71,7 +72,7 @@ def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
         memory_block += f"\n\n## Project rules (user-defined; follow when consistent with safety)\n{rules}"
 
     web_rules = ""
-    if SYSTEM_PROMPT_WEB_RULES and _workspace_has_web_root(ws):
+    if config.SYSTEM_PROMPT_WEB_RULES and _workspace_has_web_root(ws):
         web_rules = "\nStatic web project (index.html present):\n" + WEB_PROJECT_RULES
 
     return f"""You are mAgent — a precise, autonomous coding assistant running entirely on the user's machine.
@@ -92,6 +93,7 @@ Rules:
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
 - Prefer apply_patch (unified @@ hunks) or edit_file over write_file for small changes; backups are created automatically on writes.
+- apply_patch: each hunk needs @@ headers plus context lines (leading space), removals (-), additions (+). Copy context from read_file exactly; if apply_patch fails, use edit_file with a short unique old_string.
 - mAgent keeps old file copies under its own backups/ store — never edit or summarize paths like backups/<hash>/…; only the live workspace path (e.g. index.html at project root).
 - For HTML layout (cards, sections, page structure), you must edit index.html (or the user-named .html), not only css/js.
 - If the user names a specific .html file (e.g. about.html), you must edit that exact path when the task changes page content.

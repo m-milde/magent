@@ -55,6 +55,8 @@ def assistant_disk_path_crosscheck(
     assistant_text: str,
     touched_paths: set[str],
     workspace: Path,
+    *,
+    explore_read_turn: bool = False,
 ) -> str | None:
     """Warn when the model's summary paths do not match this turn's disk edits."""
     touched = {p.replace("\\", "/") for p in touched_paths if p}
@@ -69,6 +71,8 @@ def assistant_disk_path_crosscheck(
     claimed = {p for p in claimed if not p.lower().startswith("backups/")}
 
     if not touched and claimed:
+        if explore_read_turn:
+            return None
         return (
             "Note (mAgent): the summary mentioned "
             f"{', '.join(sorted(claimed))}, but no apply_patch/write_file/edit_file succeeded this turn."
@@ -98,12 +102,16 @@ def format_turn_completion_block(
     trust: TurnTrustReport,
     *,
     path_crosscheck: str | None = None,
+    explore_read_turn: bool = False,
 ) -> str:
     lines = ["── Turn complete (verified on disk) ──"]
     if modified_paths:
         lines.append("Files updated: " + ", ".join(modified_paths))
     else:
-        lines.append("Files updated: (none — read-only or no successful edits)")
+        if explore_read_turn:
+            lines.append("Files updated: (none — read/explore turn)")
+        else:
+            lines.append("Files updated: (none — read-only or no successful edits)")
     lines.append("Trust gates:")
     for gate_line in trust.as_completion_lines():
         lines.append(f"  · {gate_line}")

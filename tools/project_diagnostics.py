@@ -12,7 +12,14 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tools.validator_capabilities import find_tsconfig, resolve_project_tsc
+from tools.validator_capabilities import (
+    find_tsconfig,
+    resolve_project_eslint,
+    resolve_project_tsc,
+    workspace_has_eslint_config,
+)
+
+_ESLINT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"})
 
 
 def _run_tsc(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -93,3 +100,65 @@ def evaluate_project_typecheck(
         tsconfig=str(tsconfig.relative_to(workspace.resolve())).replace("\\", "/"),
         failures=failures,
     )
+
+
+def eslint_failures_for_touched(
+    workspace: Path,
+    touched_paths: set[str] | list[str],
+) -> list[dict]:
+    """Run eslint on touched JS/TS files when the project has eslint config."""
+    if not workspace_has_eslint_config(workspace):
+        return []
+    touched = [p.replace("\\", "/") for p in touched_paths]
+    lint_paths = [
+        p
+        for p in touched
+        if Path(p).suffix.lower() in _ESLINT_SUFFIXES and (workspace / p).is_file()
+    ]
+    if not lint_paths:
+        return []
+    eslint_argv = resolve_project_eslint(workspace)
+    if not eslint_argv:
+        return []
+    cmd = [
+        *eslint_argv,
+        "--no-error-on-unmatched-pattern",
+        "--max-warnings",
+        "0",
+        "--format",
+        "unix",
+        *lint_paths,
+    ]
+    try:
+        completed = _run_tsc(cmd, workspace.resolve())
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [
+            {
+                "path": lint_paths[0],
+                "language": "eslint",
+                "error": str(e),
+            }
+        ]
+    if completed.returncode == 0:
+        return []
+    raw = (completed.stderr or completed.stdout or "eslint failed").strip()
+    failures: list[dict] = []
+    for rel in lint_paths:
+        hits = [ln for ln in raw.splitlines() if rel in ln.replace("\\", "/")]
+        if hits:
+            failures.append(
+                {
+                    "path": rel,
+                    "language": "eslint",
+                    "error": "\n".join(hits[:8])[:2000],
+                }
+            )
+    if not failures:
+        failures.append(
+            {
+                "path": lint_paths[0],
+                "language": "eslint",
+                "error": raw[:2000],
+            }
+        )
+    return failures

@@ -1,6 +1,7 @@
 @echo off
 rem Copyright (c) 2026 M.Milde <m.milde@gmail.com>
 rem mAgent — local LM Studio coding agent — See LICENSE.
+if not defined MAGENT_START_DIR set "MAGENT_START_DIR=%CD%"
 cd /d "%~dp0"
 chcp 65001 >nul 2>&1
 set PYTHONUTF8=1

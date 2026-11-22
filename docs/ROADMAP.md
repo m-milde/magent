@@ -19,6 +19,9 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **`outline_file` tool** | Lightweight symbols (HTML/CSS/JS) — no component catalog |
 | **Turn budget warnings** | Activity note when iterations run low |
 | **Golden trust tests** | Patch + delivery fixtures |
+| **ESLint in syntax gate** | Touched `.js`/`.ts` when project has eslint config |
+| **Edit preview (opt-in)** | `MAGENT_EDIT_PREVIEW=1` — diff + Apply/Reject before disk write |
+| **Chat `/settings`** | List/toggle options; persists `ui_settings.json` (sidebar UI reverted) |
 
 ## Next (not in this batch — intentional)
 
@@ -27,7 +30,7 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | Optional cloud fallback | Needs API keys, billing, security review |
 | VS Code / Cursor extension | Separate repo, large surface |
 | Local embeddings index | VRAM + dependency weight on 4 GB |
-| Per-edit Apply/Reject modal | UX-heavy; revisit after `apply_patch` adoption |
+| Full IDE-style diff viewer | Basic preview done via `MAGENT_EDIT_PREVIEW` |
 | Session replay export | Nice-to-have after status v2 stabilizes |
 | Planner → executor split | Two-model flow; needs UX design |
 

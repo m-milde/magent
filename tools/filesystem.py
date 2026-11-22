@@ -398,7 +398,16 @@ def tool_apply_patch(
 
     updated, perr = apply_unified_patch_to_text(text, patch)
     if perr:
-        return _err(perr, path=path)
+        patch_lines = patch.replace("\r\n", "\n").split("\n")
+        hint = ""
+        for raw in patch_lines:
+            if raw.startswith(" ") and len(raw) > 1:
+                hint = _edit_context_hint(text, raw[1:])
+                break
+            if raw.startswith("-") and len(raw) > 1:
+                hint = _edit_context_hint(text, raw[1:])
+                break
+        return _err(perr, path=path, context_excerpt=hint or None)
     assert updated is not None
     if _normalize_newlines(updated) == _normalize_newlines(text):
         return _err(

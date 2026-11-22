@@ -24,6 +24,7 @@ from tools.validator_capabilities import (
     resolve_esbuild_argv,
     resolve_project_tsc,
 )
+import config
 from tools.web_coherence import expand_web_related_paths, web_coherence_checks
 
 EDIT_TOUCH_TOOLS = frozenset({"write_file", "edit_file", "apply_patch"})
@@ -655,6 +656,8 @@ def gate_failure_label(item: dict) -> str:
     """Short category for activity log (syntax gate / UI)."""
     if item.get("kind") == "missing_file":
         return "MISSING FILE"
+    if item.get("language") == "eslint":
+        return "ESLINT"
     if item.get("language") == "web":
         return "WEB"
     path = str(item.get("path") or "")
@@ -733,6 +736,10 @@ def evaluate_syntax_gate(
                 {"path": path, "note": check.get("note", "no validator"), "check": check}
             )
     failures.extend(web_coherence_checks(workspace, ordered))
+    if config.ESLINT_GATE_ENABLED:
+        from tools.project_diagnostics import eslint_failures_for_touched
+
+        failures.extend(eslint_failures_for_touched(workspace, paths))
     passed = not failures and (not strict_unknown or not unknowns)
     return SyntaxGateReport(touched=ordered, failures=failures, unknowns=unknowns, passed=passed)
 
@@ -747,6 +754,11 @@ def syntax_gate_nudge_message(report: SyntaxGateReport) -> str:
     parts = [
         "Syntax verification blocked finishing this turn. Resolve every item below, then edit and validate_syntax.",
     ]
+    if any(f.get("language") == "eslint" for f in report.failures):
+        parts.append(
+            "ESLint reported issues on touched JS/TS files — fix lint errors "
+            "(or adjust eslint config in the project)."
+        )
     if _failures_are_missing_files_only(report.failures):
         parts.append(
             "Surgical fix: call write_file ONLY for each missing path below — "

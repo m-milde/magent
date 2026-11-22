@@ -14,11 +14,7 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from config import (
-    BUILTIN_WEB_SMOKE_CONTRAST,
-    BUILTIN_WEB_SMOKE_DOM_LAYOUT,
-    BUILTIN_WEB_SMOKE_SCREENSHOTS,
-)
+import config
 from tools.project_verify import VerifyGateReport
 from tools.verification import audit_html_sources
 from tools.web_smoke_dom import audit_flex_orphan_siblings
@@ -183,7 +179,7 @@ def _run_checks(
                 page.screenshot(path=str(light_path), full_page=True)
                 artifacts.append(_rel_smoke_path(workspace, light_name))
 
-            if BUILTIN_WEB_SMOKE_CONTRAST:
+            if config.BUILTIN_WEB_SMOKE_CONTRAST:
                 failures.extend(audit_page_contrast(page, theme="light"))
 
             toggle = page.locator("#theme-toggle")
@@ -207,7 +203,7 @@ def _run_checks(
                     dark_path = shot_dir / dark_name
                     page.screenshot(path=str(dark_path), full_page=True)
                     artifacts.append(_rel_smoke_path(workspace, dark_name))
-                if BUILTIN_WEB_SMOKE_CONTRAST:
+                if config.BUILTIN_WEB_SMOKE_CONTRAST:
                     failures.extend(audit_page_contrast(page, theme="dark"))
         finally:
             browser.close()
@@ -228,8 +224,8 @@ def _run_checks_all_pages(
             workspace,
             port,
             page_rel,
-            capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS and is_primary,
-            dom_layout_check=BUILTIN_WEB_SMOKE_DOM_LAYOUT,
+            capture_screenshots=config.BUILTIN_WEB_SMOKE_SCREENSHOTS and is_primary,
+            dom_layout_check=config.BUILTIN_WEB_SMOKE_DOM_LAYOUT,
             run_theme_toggle=is_primary,
         )
         for item in page_failures:

@@ -30,6 +30,23 @@ class DeliveryGateTests(unittest.TestCase):
         text = "Updated backups/c75d536849a3/20261114_174242/index.html"
         self.assertTrue(assistant_cites_backup_snapshot(text))
 
+    def test_css_only_without_index_fails_when_page_requested(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "css").mkdir(parents=True, exist_ok=True)
+            (ws / "css/tokens.css").write_text(":root {}", encoding="utf-8")
+            prompt = (
+                "Build index.html and css/tokens.css. Page layout with buttons and cards."
+            )
+            issues = delivery_gate_issues(
+                user_text=prompt,
+                assistant_text="Tokens ready.",
+                touched_paths={"css/tokens.css", "css/components.css", "js/demo.js"},
+                workspace=ws,
+                file_digests_before={},
+            )
+            self.assertTrue(any("index.html" in i and "missing" in i for i in issues))
+
     def test_css_only_touch_fails_delivery(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)

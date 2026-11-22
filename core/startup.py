@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 from config import AUTO_ANALYZE_ON_START, AppConfig, LM_STUDIO_HOST, PermissionMode, ensure_dirs
@@ -47,6 +48,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def resolve_startup_workspace(explicit: Path | None) -> Path:
+    """Project folder: -w flag, else dir you launched from (MAGENT_START_DIR), else cwd."""
+    if explicit is not None:
+        return explicit.expanduser().resolve()
+    start_dir = os.environ.get("MAGENT_START_DIR", "").strip()
+    if start_dir:
+        candidate = Path(start_dir).expanduser()
+        if candidate.is_dir():
+            return candidate.resolve()
+    return Path.cwd().resolve()
+
+
 def bootstrap(
     args: argparse.Namespace,
     status_cb=None,
@@ -55,9 +68,12 @@ def bootstrap(
     Returns (session, model_id, workspace, permission, lm_online, error_message).
     """
     ensure_dirs()
+    from core.user_settings import load_and_apply
+
+    load_and_apply()
     ensure_global_memory()
 
-    workspace = (args.workspace or Path.cwd()).resolve()
+    workspace = resolve_startup_workspace(args.workspace)
     ensure_project_memory(workspace)
 
     permission = PermissionMode.READ_ONLY if args.read_only else PermissionMode.EDIT

@@ -56,6 +56,13 @@ def user_fix_intent(user_text: str) -> bool:
     return bool(_FIX_INTENT.search(user_text))
 
 
+def user_explore_read_intent(user_text: str) -> bool:
+    """User asked to read/explain the project — mentioning paths in the reply is expected."""
+    if not user_text or user_fix_intent(user_text):
+        return False
+    return bool(_HTML_READ_ONLY.search(user_text)) and not bool(_HTML_EDIT_VERB.search(user_text))
+
+
 _VISUAL_QA = re.compile(
     r"(?i)\b("
     r"smoke|contrast|accessib|a11y|wcag|theme|dark mode|visual|"
@@ -376,14 +383,41 @@ def delivery_gate_issues(
                 f"Use edit_file/write_file on {norm}, not other paths or backup snapshots."
             )
 
-    if index_path.is_file() and needs_entry and norm_touched and not _touch_matches(index_rel, norm_touched):
+    named_html = html_paths_referenced_in_user_message(user_text)
+    requires_index = needs_entry or (
+        _HTML_EDIT_VERB.search(user_text or "")
+        and any(Path(p).name.lower() == "index.html" for p in named_html)
+    )
+    if requires_index and norm_touched and not _touch_matches(index_rel, norm_touched):
         only_assets = all(Path(p).suffix.lower() in _WEB_STYLE_SUFFIX for p in norm_touched)
         any_html_touched = any(Path(p).suffix.lower() in (".html", ".htm") for p in norm_touched)
         if only_assets or (norm_touched and not any_html_touched):
-            issues.append(
-                f"Markup/page task but {index_rel} was not edited — "
-                f"only {', '.join(sorted(norm_touched))}. Update the live .html that owns the structure."
-            )
+            if index_path.is_file():
+                issues.append(
+                    f"Markup/page task but {index_rel} was not edited — "
+                    f"only {', '.join(sorted(norm_touched))}. Update the live .html that owns the structure."
+                )
+            else:
+                issues.append(
+                    f"Page task requires {index_rel} but it is missing — "
+                    f"only {', '.join(sorted(norm_touched))} changed. "
+                    f"Create {index_rel} with write_file (link css/js), then validate_syntax."
+                )
+
+    for rel in sorted(named_html):
+        norm = rel.replace("\\", "/")
+        if norm.lower() == index_rel.lower():
+            continue
+        if (workspace / norm).is_file():
+            continue
+        if not _HTML_EDIT_VERB.search(user_text or ""):
+            continue
+        if _touch_matches(norm, norm_touched):
+            continue
+        issues.append(
+            f"User asked to create or edit {norm} but it is still missing — "
+            f"use write_file on {norm}, not only assets."
+        )
 
     for rel, before in digests_before.items():
         if not _touch_matches(rel, norm_touched):
@@ -412,7 +446,8 @@ def delivery_gate_nudge(issues: list[str]) -> str:
         parts.append(f"• {item}")
     parts.append("")
     parts.append(
-        "read_file index.html (workspace root) → edit_file with exact old_string → validate_syntax / run_web_smoke."
+        "Missing index.html → write_file index.html (full page, link css/js). "
+        "Existing index.html → read_file → edit_file with exact old_string → validate_syntax / run_web_smoke."
     )
     return "\n".join(parts)
 

@@ -44,6 +44,18 @@ class TurnCompletionTests(unittest.TestCase):
         self.assertIn("Syntax: passed", block)
         self.assertIn("Delivery: passed", block)
 
+    def test_crosscheck_suppressed_on_explore_read(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "index.html").write_text("<p>x</p>", encoding="utf-8")
+            note = assistant_disk_path_crosscheck(
+                "Project uses index.html, css/styles.css.",
+                set(),
+                ws,
+                explore_read_turn=True,
+            )
+            self.assertIsNone(note)
+
     def test_delivery_report_lines(self) -> None:
         rep = DeliveryGateReport(passed=False, issues=["index.html not edited"])
         self.assertTrue(any("FAIL" in ln for ln in rep.activity_lines()))
