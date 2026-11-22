@@ -27,10 +27,13 @@ from config import (
     SHOW_EDIT_DIFF_ON_SAVE,
     SYNTAX_GATE_STRICT_UNKNOWN,
     TARGET_FILE_GATE_ENABLED,
+    DELIVERY_GATE_ENABLED,
     LLM_STREAM_RESPONSE,
     BUILTIN_WEB_SMOKE_ENABLED,
     BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
     BUILTIN_WEB_SMOKE_VISION_REVIEW,
+    BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT,
+    BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT,
     BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
     SMOKE_GATE_ASK_BEFORE_FIX,
     SMOKE_GATE_SCOPE_STRICT,
@@ -52,9 +55,14 @@ from core.persist_ui import PersistResult
 from core.turn_integrity import (
     collect_target_paths,
     failing_targets,
+    delivery_gate_issues,
+    delivery_gate_nudge,
+    snapshot_file_digests_for_delivery,
     target_file_nudge,
     user_fix_intent,
     smoke_should_auto_retry,
+    smoke_vision_skip_blocks_turn,
+    touched_includes_web_surface,
     user_visual_qa_intent,
     work_claim_nudge,
     work_claim_without_disk_edit,
@@ -462,9 +470,11 @@ class AgentSession:
         verify_gate_retries = 0
         work_claim_retries = 0
         target_file_gate_retries = 0
+        delivery_gate_retries = 0
         touched_paths: set[str] = set()
         successful_edits = 0
         failed_edits: list[dict[str, str]] = []
+        file_digests_before = snapshot_file_digests_for_delivery(self.workspace, user_text)
         last_tool_signature = ""
         repeat_streak = 0
 
@@ -799,7 +809,13 @@ class AgentSession:
                         web_smoke.passed
                         and BUILTIN_WEB_SMOKE_VISION_REVIEW
                         and web_smoke.artifacts
-                        and user_visual_qa_intent(user_text)
+                        and (
+                            user_visual_qa_intent(user_text)
+                            or (
+                                BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
+                                and touched_includes_web_surface(touched_paths)
+                            )
+                        )
                     ):
                         ui.activity_note("Reviewing smoke screenshots (vision model)…")
                         vision = review_smoke_screenshots(
@@ -813,15 +829,25 @@ class AgentSession:
                                 f"Smoke vision skipped: {vision.get('reason', 'not a VLM')}"
                             )
                         apply_vision_review_to_smoke_report(web_smoke, vision)
-                        if (
-                            vision.get("skipped")
-                            and not BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM
+                        web_touched = touched_includes_web_surface(touched_paths)
+                        if smoke_vision_skip_blocks_turn(
+                            vision,
+                            skip_non_vlm=BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
+                            require_vision_on_web_edit=(
+                                BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT
+                                and BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
+                            ),
+                            web_surface_touched=web_touched,
                         ):
+                            hint = (
+                                "Load a vision-capable model in LM Studio for HTML/CSS work, "
+                                "or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
+                            )
                             web_smoke.passed = False
                             web_smoke.failures.append(
                                 {
                                     "name": "web smoke vision review",
-                                    "error": vision.get("reason", "vision required"),
+                                    "error": f"{vision.get('reason', 'vision required')}. {hint}",
                                 }
                             )
                     if (
@@ -953,6 +979,44 @@ class AgentSession:
                             error=(
                                 "Project verify.yaml hooks still failing after "
                                 f"{VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
+                            ),
+                        )
+
+                if (
+                    not self.ask_mode
+                    and DELIVERY_GATE_ENABLED
+                    and successful_edits > 0
+                ):
+                    delivery_issues = delivery_gate_issues(
+                        user_text=user_text,
+                        assistant_text=final_text,
+                        touched_paths=touched_paths,
+                        workspace=self.workspace,
+                        file_digests_before=file_digests_before,
+                    )
+                    if delivery_issues:
+                        if delivery_gate_retries < MAX_WORK_CLAIM_RETRIES:
+                            delivery_gate_retries += 1
+                            ui.status(
+                                "Delivery gate: live page file does not match the task — continuing…"
+                            )
+                            ui.activity_note(
+                                f"Delivery gate retry {delivery_gate_retries}/{MAX_WORK_CLAIM_RETRIES}"
+                            )
+                            push_guidance(
+                                self.messages,
+                                delivery_gate_nudge(delivery_issues),
+                            )
+                            self.trim_messages(ui)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Task claimed done but the live HTML path or file content did not match. "
+                                f"{delivery_issues[0]}"
                             ),
                         )
 

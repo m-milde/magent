@@ -36,18 +36,64 @@ def _rebuild_messages(session: AgentSession) -> None:
         session.trim_messages()
 
 
+_PASSIVE_SLASH: frozenset[str] = frozenset(
+    {
+        "/help",
+        "/sessions",
+        "/history",
+        "/memory",
+        "/status",
+        "/diff",
+    }
+)
+
+
+def slash_command_is_passive(line: str) -> bool:
+    """
+    Read-only slash commands safe while a turn is in progress (overlay, no interrupt).
+
+    Mutating or LM-heavy commands (/doctor, /clear, /model switch, …) still use the
+    busy dialog or must wait until idle.
+    """
+    cmd, args = _slash_command_parts(line)
+    if not cmd:
+        return False
+    if cmd in _PASSIVE_SLASH:
+        return True
+    if cmd == "/project" and not (args and args[0].lower() == "analyze"):
+        return True
+    if cmd == "/verify" and not (args and args[0].lower() in ("run", "now", "test")):
+        return True
+    if cmd == "/workspace" and not args:
+        return True
+    if cmd == "/model" and not args:
+        return True
+    return False
+
+
+def _slash_command_parts(line: str) -> tuple[str, list[str]]:
+    """Split a slash command; honor quoted paths on Windows (e.g. /workspace \"E:\\\\foo\")."""
+    text = line.strip()
+    if not text.startswith("/"):
+        return "", []
+    try:
+        parts = shlex.split(text, posix=(os.name != "nt"))
+    except ValueError:
+        parts = text.split()
+    if not parts:
+        return "", []
+    return parts[0].lower(), parts[1:]
+
+
 def handle_slash_command(
     line: str,
     *,
     session: AgentSession,
     ui: AgentUI,
 ) -> CommandResult:
-    parts = line.strip().split()
-    if not parts or not parts[0].startswith("/"):
+    cmd, args = _slash_command_parts(line)
+    if not cmd:
         return CommandResult(False)
-
-    cmd = parts[0].lower()
-    args = parts[1:]
 
     if cmd in ("/exit", "/quit"):
         from core.persist_ui import report_persist_to_ui
@@ -382,7 +428,7 @@ def handle_slash_command(
 
     if cmd == "/workspace":
         if args:
-            path = Path(shlex.join(args)).expanduser()
+            path = Path(args[0] if len(args) == 1 else " ".join(args)).expanduser()
             if not path.is_dir():
                 ui.error(f"Not a directory: {path}")
                 return CommandResult(True)

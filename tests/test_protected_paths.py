@@ -20,6 +20,10 @@ class ProtectedPathTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(is_protected_workspace_path(path))
 
+    def test_magent_backup_shadow_protected(self) -> None:
+        path = "backups/c75d536849a3/20261114_174242/index.html"
+        self.assertTrue(is_protected_workspace_path(path))
+
     def test_normalize_rel_path_keeps_dot_env(self) -> None:
         self.assertEqual(normalize_rel_path("./.env"), ".env")
 

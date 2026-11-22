@@ -90,6 +90,8 @@ MAX_EDIT_DIFF_LINES = 100
 # Block "done in chat" without real tool writes; re-check paths user/agent named for fix tasks.
 WORK_CLAIM_GATE_ENABLED = True
 TARGET_FILE_GATE_ENABLED = True
+# Require user-named paths (.html, .css, .js, …) touched and byte-changed; no UI-component presets.
+DELIVERY_GATE_ENABLED = True
 MAX_WORK_CLAIM_RETRIES = 4
 
 # Phase C: run .local-agent/verify.yaml hooks after syntax gate (needs FULL for shell).
@@ -112,12 +114,18 @@ BUILTIN_WEB_SMOKE_SCREENSHOTS = True
 BUILTIN_WEB_SMOKE_VISION_REVIEW = True
 # If current model is not a VLM, skip vision review instead of failing the turn.
 BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM = True
+# After HTML/CSS edits, block completion when the loaded model cannot run screenshot QA.
+BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = True
 # Cap wait for optional smoke vision QA (text models should skip via model_supports_vision).
 BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC = 120
 # Longest side of smoke PNGs sent to the vision model (reduces VRAM/time on small GPUs).
 BUILTIN_WEB_SMOKE_VISION_MAX_EDGE = 960
 # Programmatic contrast checks (getComputedStyle) in light + dark after toggle.
 BUILTIN_WEB_SMOKE_CONTRAST = True
+# Lint touched/entry HTML on disk + detect flex/grid children left as following siblings.
+BUILTIN_WEB_SMOKE_DOM_LAYOUT = True
+# Run optional VLM screenshot review when .html/.htm/.css was edited (not only on "visual" prompts).
+BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT = True
 # Report smoke/contrast issues when the main task is done; ask before sending the model to fix.
 SMOKE_GATE_ASK_BEFORE_FIX = True
 # If ask is off: only auto-retry when the user message looks like a fix/theme/visual task.

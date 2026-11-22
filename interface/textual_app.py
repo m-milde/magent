@@ -35,7 +35,12 @@ from core.execution_loop import AgentRunResult, AgentSession
 from core.persist_ui import report_persist_to_ui
 from core.turn_repair import repair_orphan_tool_calls
 from interface.chat_palette import ACCENT, ERROR, FG_DIM, FG_MUTED, SUCCESS, WARN
-from interface.commands import CommandResult, handle_slash_command
+from interface.commands import (
+    CommandResult,
+    handle_slash_command,
+    slash_command_is_passive,
+)
+from interface.overlay_command_ui import OverlayCollectUI
 from interface.textual_ui import TextualAgentUI
 from security.diff_format import plain_from_markup
 from core.agent_mode import (
@@ -166,6 +171,69 @@ class PromptTextArea(TextArea):
             self._replace_via_keyboard("\n", start, end)
             return
         await super()._on_key(event)
+
+
+class PassiveCommandScreen(ModalScreen[None]):
+    """Show a read-only slash command while the agent turn continues underneath."""
+
+    BINDINGS = [
+        Binding("escape", "dismiss_overlay", "Close"),
+    ]
+
+    DEFAULT_CSS = """
+    PassiveCommandScreen {
+        align: center middle;
+        background: rgba(0, 0, 0, 0.55);
+    }
+    #passive-cmd-dialog {
+        width: 92%;
+        max-width: 110;
+        max-height: 85%;
+        border: none;
+        background: #27272a;
+        padding: 1 2;
+    }
+    #passive-cmd-title {
+        padding-bottom: 1;
+        color: #e4e4e7;
+    }
+    #passive-cmd-scroll {
+        height: 1fr;
+        max-height: 28;
+        border: none;
+    }
+    #passive-cmd-body {
+        width: 100%;
+        color: #d4d4d4;
+    }
+    #passive-cmd-hint {
+        padding-top: 1;
+        color: #71717a;
+    }
+    """
+
+    def __init__(self, command_line: str, body_markup: str) -> None:
+        super().__init__()
+        self._command_line = command_line
+        self._body_markup = body_markup or "[dim](no output)[/]"
+
+    def compose(self) -> ComposeResult:
+        with Container(id="passive-cmd-dialog"):
+            yield Static(
+                f"[bold]{self._command_line}[/]",
+                id="passive-cmd-title",
+                markup=True,
+            )
+            with VerticalScroll(id="passive-cmd-scroll"):
+                yield Static(self._body_markup, id="passive-cmd-body", markup=True)
+            yield Static(
+                "[dim]Esc[/] — close and return to the running task",
+                id="passive-cmd-hint",
+                markup=True,
+            )
+
+    def action_dismiss_overlay(self) -> None:
+        self.dismiss(None)
 
 
 class BusyPromptScreen(ModalScreen[str]):
@@ -670,6 +738,9 @@ class MAgentApp(App[None]):
         self.notify("Copied to clipboard.", title="Output", timeout=2)
 
     def action_show_help(self) -> None:
+        if self._agent_busy:
+            self._show_passive_slash_overlay("/help")
+            return
         self._ui.help_text()
 
     def action_quit(self) -> None:
@@ -735,6 +806,11 @@ class MAgentApp(App[None]):
             f"\n[{ACCENT}]Running queued prompt[/] [{FG_DIM}]({len(self._prompt_queue)} still waiting)[/]\n"
         )
         self._run_line(line, queued_images=images)
+
+    def _show_passive_slash_overlay(self, line: str) -> None:
+        ui = OverlayCollectUI()
+        handle_slash_command(line, session=self.session, ui=ui)
+        self.push_screen(PassiveCommandScreen(line, ui.as_markup()))
 
     def _handle_busy_prompt(self, line: str, snap_images: list[Path], text_area: PromptTextArea) -> None:
         if not PROMPT_BUSY_CHOICE_DIALOG:
@@ -804,6 +880,9 @@ class MAgentApp(App[None]):
             return
 
         if self._agent_busy:
+            if line.startswith("/") and slash_command_is_passive(line):
+                self._show_passive_slash_overlay(line)
+                return
             snap_images = list(self.session.pending_images)
             self.session.pending_images.clear()
             self._handle_busy_prompt(line, snap_images, event.text_area)

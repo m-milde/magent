@@ -87,6 +87,11 @@ Rules:
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
 - Prefer edit_file over write_file for small changes; backups are created automatically on writes.
+- mAgent keeps old file copies under its own backups/ store — never edit or summarize paths like backups/<hash>/…; only the live workspace path (e.g. index.html at project root).
+- For HTML layout (cards, sections, page structure), you must edit index.html (or the user-named .html), not only css/js.
+- If the user names a specific .html file (e.g. about.html), you must edit that exact path when the task changes page content.
+- mAgent verifies delivery by file path and whether bytes changed — not by counting specific CSS classes or HTML widgets.
+- If the user names css/js/… paths, edit those files on disk — delivery checks paths and hashes, not selectors or function names.
 - edit_file: pass a short unique snippet as old_string (a few lines). Never paste the whole file as old_string.
 - To replace most or all of a file, use write_file with the complete new content.
 - Prefer small steps: list/project_tree → read → edit → validate_syntax.

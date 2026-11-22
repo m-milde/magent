@@ -90,6 +90,11 @@ def cap_read_file_result(result: dict[str, Any]) -> dict[str, Any]:
 def cap_tool_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
     if name == "read_file":
         return cap_read_file_result(result)
+    if name in ("write_file", "edit_file") and isinstance(result, dict):
+        out = dict(result)
+        out.pop("backup", None)
+        out.pop("backup_file", None)
+        return out
     return result
 
 

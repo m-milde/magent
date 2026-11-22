@@ -178,6 +178,22 @@ _HTML_VOID = frozenset(
 )
 _HTML_OPEN = re.compile(r"<([a-zA-Z][\w-]*)\b([^>]*)/?>", re.S)
 _HTML_CLOSE = re.compile(r"</([a-zA-Z][\w-]*)\s*>", re.S)
+# e.g. </div class="card-container"> — not HTML; stdlib parser and _HTML_CLOSE both miss it.
+_HTML_MALFORMED_CLOSE = re.compile(r"</([a-zA-Z][\w-]*)(\s+[^>]+)>", re.I)
+
+
+def _lint_malformed_html_closes(text: str) -> list[str]:
+    issues: list[str] = []
+    for line_no, raw in enumerate(text.splitlines(), 1):
+        for m in _HTML_MALFORMED_CLOSE.finditer(raw):
+            name = m.group(1)
+            issues.append(
+                f"Line {line_no}: invalid closing tag </{name}{m.group(2)}> "
+                f"(use </{name}> with no attributes)"
+            )
+            if len(issues) >= _MAX_ISSUES:
+                return issues
+    return issues
 
 
 def _lint_html_tag_stack(text: str) -> list[str]:
@@ -186,6 +202,7 @@ def _lint_html_tag_stack(text: str) -> list[str]:
     stack: list[tuple[str, int]] = []
     for line_no, raw in enumerate(text.splitlines(), 1):
         line = re.sub(r"<!--.*?-->", "", raw)
+        line = _HTML_MALFORMED_CLOSE.sub(r"</\1>", line)
         if "<!" in line and "DOCTYPE" in line.upper():
             continue
         events: list[tuple[int, str, str]] = []
@@ -280,6 +297,7 @@ def _lint_delimiter_balance(text: str, ext: str) -> list[str]:
 
 def lint_html(text: str) -> list[str]:
     issues: list[str] = []
+    issues.extend(_lint_malformed_html_closes(text))
     issues.extend(_lint_html_tag_stack(text))
     for line_no, raw in enumerate(text.splitlines(), 1):
         stripped = raw.strip()
@@ -472,10 +490,50 @@ def _validate_css(path: str, text: str) -> dict:
     return _validation_ok(path, "css", method="css-heuristic")
 
 
+def html_structure_issues(rel_path: str, text: str) -> list[str]:
+    """Human-readable HTML structure problems (shared by syntax gate and web smoke)."""
+    return [f"{rel_path}: {item}" for item in lint_html(text)]
+
+
+def audit_html_sources(workspace: Path, rel_paths: list[str]) -> list[str]:
+    """Lint HTML files on disk before headless smoke (catches breaks Playwright will not)."""
+    failures: list[str] = []
+    seen: set[str] = set()
+    for rel in rel_paths:
+        norm = rel.replace("\\", "/")
+        if norm in seen:
+            continue
+        seen.add(norm)
+        if Path(norm).suffix.lower() not in (".html", ".htm"):
+            continue
+        try:
+            target = resolve_in_workspace(workspace, norm)
+            text = target.read_text(encoding="utf-8", errors="replace")
+        except PermissionError:
+            failures.append(f"{norm}: path outside workspace")
+            continue
+        except OSError as exc:
+            failures.append(f"{norm}: cannot read ({exc!s})"[:200])
+            continue
+        issues = lint_html(text)
+        if issues:
+            failures.extend(html_structure_issues(norm, text))
+            if len(failures) >= _MAX_ISSUES:
+                return failures[:_MAX_ISSUES]
+    return failures
+
+
 def _validate_html(path: str, text: str) -> dict:
     issues = lint_html(text)
     if issues:
-        method = "html-structure" if any("extra </" in i or "unclosed <" in i or "does not match" in i for i in issues) else "html-heuristic"
+        structural = (
+            "extra </" in i
+            or "unclosed <" in i
+            or "does not match" in i
+            or "invalid closing tag" in i
+            for i in issues
+        )
+        method = "html-structure" if any(structural) else "html-heuristic"
         return _validation_fail(path, "html", issues, method=method)
     return _validation_ok(path, "html", method="html-structure")
 

@@ -14,8 +14,14 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from config import BUILTIN_WEB_SMOKE_CONTRAST, BUILTIN_WEB_SMOKE_SCREENSHOTS
+from config import (
+    BUILTIN_WEB_SMOKE_CONTRAST,
+    BUILTIN_WEB_SMOKE_DOM_LAYOUT,
+    BUILTIN_WEB_SMOKE_SCREENSHOTS,
+)
 from tools.project_verify import VerifyGateReport
+from tools.verification import audit_html_sources
+from tools.web_smoke_dom import audit_flex_orphan_siblings
 from tools.web_smoke_styles import audit_page_contrast
 from tools.web_smoke_vision import smoke_screenshot_dir
 
@@ -39,6 +45,15 @@ def _entry_html(workspace: Path) -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def _html_paths_to_audit(workspace: Path, entry_rel: str, touched_paths: list[str] | None) -> list[str]:
+    paths = {entry_rel.replace("\\", "/")}
+    for rel in touched_paths or []:
+        norm = rel.replace("\\", "/")
+        if PurePosixPath(norm).suffix.lower() in (".html", ".htm"):
+            paths.add(norm)
+    return sorted(paths)
 
 
 def _free_port() -> int:
@@ -82,7 +97,12 @@ def _rel_smoke_path(workspace: Path, filename: str) -> str:
 
 
 def _run_checks(
-    workspace: Path, port: int, entry_rel: str, *, capture_screenshots: bool
+    workspace: Path,
+    port: int,
+    entry_rel: str,
+    *,
+    capture_screenshots: bool,
+    dom_layout_check: bool,
 ) -> tuple[list[str], list[str]]:
     from playwright.sync_api import sync_playwright
 
@@ -107,6 +127,11 @@ def _run_checks(
             page.wait_for_timeout(150)
             if js_errors:
                 return [f"JavaScript error on load: {js_errors[0][:500]}"], artifacts
+
+            if dom_layout_check:
+                layout_issues = audit_flex_orphan_siblings(page)
+                if layout_issues:
+                    return layout_issues[:3], artifacts
 
             if shot_dir is not None:
                 light_path = shot_dir / "smoke-light.png"
@@ -155,8 +180,19 @@ def _execute_web_smoke(
     entry_rel: str,
     *,
     skip_if_unavailable: bool,
+    touched_paths: list[str] | None = None,
 ) -> VerifyGateReport:
     report = VerifyGateReport(config_path=None, title=GATE_TITLE)
+    html_audit = audit_html_sources(ws, _html_paths_to_audit(ws, entry_rel, touched_paths))
+    if html_audit:
+        report.failures.append(
+            {"name": "HTML structure", "error": html_audit[0]},
+        )
+        if len(html_audit) > 1:
+            extra = "; ".join(html_audit[1:3])
+            report.failures[0]["error"] = f"{report.failures[0]['error']} | {extra}"[:2000]
+        report.passed = False
+        return report
     try:
         from playwright.sync_api import sync_playwright  # noqa: F401
     except ImportError:
@@ -184,7 +220,11 @@ def _execute_web_smoke(
     thread.start()
     try:
         failures, artifacts = _run_checks(
-            ws, port, entry_rel, capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS
+            ws,
+            port,
+            entry_rel,
+            capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS,
+            dom_layout_check=BUILTIN_WEB_SMOKE_DOM_LAYOUT,
         )
         report.artifacts = artifacts
     except Exception as e:
@@ -253,7 +293,8 @@ def tool_run_web_smoke(workspace: Path, *, skip_if_unavailable: bool) -> dict[st
     if report.passed and report.hooks_run:
         out["message"] = (
             "Built-in headless Chromium smoke passed (mAgent venv). "
-            "Checks load, JS, theme toggle, WCAG-style contrast (light+dark), screenshots."
+            "Checks HTML structure, DOM layout (flex/grid orphans), load, JS, theme toggle, "
+            "WCAG-style contrast (light+dark), screenshots."
         )
         if report.artifacts:
             out["message"] += f" Screenshots: {', '.join(report.artifacts)}"
@@ -275,7 +316,12 @@ def evaluate_builtin_web_smoke(
     entry = _entry_html(ws)
     assert entry is not None
     entry_rel = entry.relative_to(ws).as_posix()
-    return _execute_web_smoke(ws, entry_rel, skip_if_unavailable=skip_if_unavailable)
+    return _execute_web_smoke(
+        ws,
+        entry_rel,
+        skip_if_unavailable=skip_if_unavailable,
+        touched_paths=[p.replace("\\", "/") for p in touched_paths],
+    )
 
 
 def apply_vision_review_to_smoke_report(
@@ -337,6 +383,8 @@ def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
     parts = [
         "Built-in browser smoke (mAgent Playwright) blocked finishing this turn.",
         "Fix the page or styles; user projects do not need their own Playwright/npm install.",
+        "HTML structure / layout failures: fix matching open/close tags only (surgical edit_file), "
+        "do not rewrite the whole file.",
         "",
     ]
     for item in report.failures:
@@ -346,5 +394,9 @@ def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
     for rel in report.artifacts:
         parts.append(f"• Screenshot saved: {rel} — open in the workspace to compare.")
     parts.append("Run `/doctor` in mAgent to confirm Chromium is installed in the mAgent venv.")
-    parts.append("If vision review failed: fix CSS/theme contrast; re-run /smoke.")
+    parts.append(
+        "If vision review failed: fix CSS/theme contrast; re-run /smoke. "
+        "If blocked because the model is not a VLM: switch LM Studio to a vision model "
+        "or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
+    )
     return "\n".join(parts)

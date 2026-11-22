@@ -34,6 +34,31 @@ pip install -r requirements.txt
 .\run.bat -w "C:\path\to\your\project"
 ```
 
+### Run `magent` from any terminal (like other CLIs)
+
+**One-time (recommended):** from the mAgent repo folder, double-click or run:
+
+```powershell
+.\install-cli.bat
+```
+
+Open a **new** terminal. Then:
+
+```powershell
+magent -w "E:\path\to\your\project"
+magent --no-analyze -w "E:\work\loading-anim"
+```
+
+This adds `E:\work\magent` to your **user** `PATH` and uses `magent.cmd` (same as `run.bat`).
+
+**Alternative (venv only):** after `pip install -r requirements.txt`:
+
+```powershell
+.\.venv\Scripts\pip install -e .
+.\.venv\Scripts\activate
+magent -w "E:\path\to\project"
+```
+
 | Flag | Effect |
 |------|--------|
 | `--classic` | Rich inline UI instead of Textual |
@@ -43,7 +68,7 @@ pip install -r requirements.txt
 
 ## Features
 
-- **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all), `Ctrl+Q` quit
+- **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all), `Ctrl+Shift+Q` quit
 - **PLAN / ASK / ACT** — `/plan` outline without tools; `/ask` read-only exploration; `/act` edit and run full tools
 - **Screenshots** — `/attach clipboard` or `Ctrl+Shift+V` (Windows; needs a VLM in LM Studio)
 - **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads

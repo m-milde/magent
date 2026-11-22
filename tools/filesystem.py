@@ -13,6 +13,7 @@ from pathlib import Path
 from config import PermissionMode, TOOL_READ_FILE_MAX_CHARS
 from security.backups import BackupStore
 from security.permissions import can_write
+from security.protected_paths import protected_path_reason
 from security.workspace_guard import resolve_in_workspace
 from tools.text_encoding import (
     DecodedText,
@@ -230,6 +231,9 @@ def tool_write_file(
 ) -> dict:
     if not can_write(permission):
         return _err("Write denied: current permission mode is read-only.")
+    blocked = protected_path_reason(path)
+    if blocked:
+        return _err(blocked, path=path)
     try:
         target = resolve_in_workspace(workspace, path)
     except PermissionError as e:
@@ -279,6 +283,9 @@ def tool_edit_file(
 ) -> dict:
     if not can_write(permission):
         return _err("Write denied: current permission mode is read-only.")
+    blocked = protected_path_reason(path)
+    if blocked:
+        return _err(blocked, path=path)
     try:
         target = resolve_in_workspace(workspace, path)
     except PermissionError as e:

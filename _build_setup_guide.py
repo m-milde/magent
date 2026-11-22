@@ -53,7 +53,7 @@ hero_old = """<header class="hero">
 
   </div>
 
-  <p class="guide-edition">Readable type refresh · E:\\work\\Visual generator · Ctrl+F5</p>
+  <p class="guide-edition">Readable type refresh · E:\\work\\mIzIon · Ctrl+F5</p>
 
 </header>"""
 
@@ -133,7 +133,7 @@ main_new = r'''
     </div>
 
     <h3>How this fits your other local AI</h3>
-    <p class="muted">Your <code>E:\work\Visual generator</code> setup uses LM Studio + ComfyUI for images. <b>mAgent</b> reuses the same LM Studio server pattern but talks to your <b>source projects</b> (websites, apps, scripts) instead of ComfyUI.</p>
+    <p class="muted">Your <code>E:\work\mIzIon</code> setup uses LM Studio + ComfyUI for images. <b>mAgent</b> reuses the same LM Studio server pattern but talks to your <b>source projects</b> (websites, apps, scripts) instead of ComfyUI.</p>
 
     <div class="table-wrap">
     <table>
@@ -316,7 +316,7 @@ Run npm run build and report errors.</pre></div>
       <li>Dev vs production · global vs project scope</li>
     </ul>
     <p>Approve with <b>Allow</b> (Textual) or <code>y</code> (classic). Deny stops the tool without breaking the session.</p>
-    <div class="note">ComfyUI’s Python is separate (<code>Visual generator\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
+    <div class="note">ComfyUI’s Python is separate (<code>mIzIon\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
   </div>
 
   <h2 class="section-title" id="sessions">Sessions and rollback</h2>
@@ -349,7 +349,7 @@ Run npm run build and report errors.</pre></div>
       <tr><td>Wrong project edited</td><td>Check sidebar workspace · <code>/workspace</code> · restart with <code>-w</code>.</td></tr>
       <tr><td>Resume session surprises you</td><td>Agent re-reads disk on resume; use <code>/diff</code> before continuing destructive work.</td></tr>
     </table></div>
-    <p class="muted">Spec reference: <code>E:\work\Local-AI-Test\local-llm-code-tool.txt</code> · ComfyUI guide: <code>E:\work\Visual generator\SETUP_GUIDE.html</code></p>
+    <p class="muted">Spec reference: <code>E:\work\Local-AI-Test\local-llm-code-tool.txt</code> · ComfyUI guide: <code>E:\work\mIzIon\SETUP_GUIDE.html</code></p>
   </div>
 '''
 

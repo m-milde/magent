@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "magent"
 version = "0.1.0"
@@ -6,11 +10,20 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "See LICENSE file" }
 
+[project.scripts]
+magent = "main:main"
+
 [project.optional-dependencies]
 dev = []
 
-# Runtime deps are listed in requirements.txt (used by run.bat and CI).
-# Install: pip install -r requirements.txt
+# Runtime deps: requirements.txt (run.bat / CI). After venv exists:
+#   .venv\Scripts\pip install -r requirements.txt
+#   .venv\Scripts\pip install -e .
+# puts magent.exe in .venv\Scripts (activate venv or add that dir to PATH).
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "interface*", "memory*", "security*", "tools*"]
 
 [tool.setuptools]
-py-modules = []
+py-modules = ["main", "config"]

@@ -31,12 +31,14 @@ cd E:\work\magent
 
 After syntax + web coherence gates, if any touched file is `.html` / `.css` / `.js` and the workspace has `index.html`:
 
-1. mAgent starts a tiny static server on a free localhost port.
-2. Chromium (headless) loads the page.
-3. Fails on HTTP error, JS `pageerror`, broken theme toggle (if `#theme-toggle` exists).
-3b. **Contrast audit** (`BUILTIN_WEB_SMOKE_CONTRAST`): `body`, `h1`, `#theme-toggle`, `.card`, `.card-text`, buttons — WCAG-style ratio in **light** and **dark** (after toggle).
-4. Saves PNG screenshots under **`.local-agent/smoke-captures/`** (`smoke-light.png`, `smoke-dark.png` after toggle).
-5. Optional **vision review**: if `BUILTIN_WEB_SMOKE_VISION_REVIEW` is on and the loaded LM Studio model supports images (e.g. Gemma 4 VLM), mAgent asks the model to judge contrast/colors and can block “done” if it reports obvious visual defects.
+1. **HTML source lint** on `index.html` (and any touched `.html`) — malformed closes like `</div class="…">`, tag mismatch, unclosed tags (`BUILTIN_WEB_SMOKE` uses `tools.verification.lint_html`).
+2. mAgent starts a tiny static server on a free localhost port.
+3. Chromium (headless) loads the page.
+3a. **DOM layout** (`BUILTIN_WEB_SMOKE_DOM_LAYOUT`): detects flex/grid containers whose child blocks also appear as following siblings (early `</div>` / broken wrapper).
+4. Fails on HTTP error, JS `pageerror`, broken theme toggle (if `#theme-toggle` exists).
+5. **Contrast audit** (`BUILTIN_WEB_SMOKE_CONTRAST`): `body`, `h1`, `#theme-toggle`, `.card`, `.card-text`, buttons — WCAG-style ratio in **light** and **dark** (after toggle).
+6. Saves PNG screenshots under **`.local-agent/smoke-captures/`** (`smoke-light.png`, `smoke-dark.png` after toggle).
+7. **Vision review**: `BUILTIN_WEB_SMOKE_VISION_REVIEW` + `BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT` after HTML/CSS edits. With `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT` (default **on**), a text-only model **blocks** the turn — load a VLM or disable that flag. Global non-VLM skip is still `BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM`.
 
 No `package.json` or `node_modules` in the user project.
 

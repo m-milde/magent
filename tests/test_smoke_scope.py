@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import unittest
 
-from core.turn_integrity import smoke_should_auto_retry, user_visual_qa_intent
+from core.turn_integrity import (
+    smoke_should_auto_retry,
+    smoke_vision_skip_blocks_turn,
+    touched_includes_web_surface,
+    user_visual_qa_intent,
+)
 from tools.builtin_web_smoke import format_smoke_user_choice_prompt
 from tools.project_verify import VerifyGateReport
 from tools.web_smoke_vision import vision_issue_is_advisory
@@ -17,6 +22,40 @@ class SmokeScopeTests(unittest.TestCase):
 
     def test_fix_intent_retries(self) -> None:
         self.assertTrue(smoke_should_auto_retry("repair the broken theme toggle"))
+
+    def test_touched_html_triggers_web_surface(self) -> None:
+        self.assertTrue(touched_includes_web_surface({"index.html"}))
+        self.assertFalse(touched_includes_web_surface({"README.md"}))
+
+    def test_non_vlm_skip_blocks_when_web_edit_required(self) -> None:
+        vision = {
+            "skipped": True,
+            "reason": "model google/gemma-4-e4b does not support vision",
+        }
+        self.assertTrue(
+            smoke_vision_skip_blocks_turn(
+                vision,
+                skip_non_vlm=True,
+                require_vision_on_web_edit=True,
+                web_surface_touched=True,
+            )
+        )
+        self.assertFalse(
+            smoke_vision_skip_blocks_turn(
+                vision,
+                skip_non_vlm=True,
+                require_vision_on_web_edit=True,
+                web_surface_touched=False,
+            )
+        )
+        self.assertFalse(
+            smoke_vision_skip_blocks_turn(
+                vision,
+                skip_non_vlm=True,
+                require_vision_on_web_edit=False,
+                web_surface_touched=True,
+            )
+        )
 
     def test_css_animation_swap_is_not_visual_qa(self) -> None:
         self.assertFalse(
