@@ -367,6 +367,60 @@ def tool_edit_file(
     return _ok(out)
 
 
+def tool_apply_patch(
+    workspace: Path,
+    path: str,
+    patch: str,
+    permission: PermissionMode = PermissionMode.EDIT,
+    backups: BackupStore | None = None,
+) -> dict:
+    """Apply unified-diff hunks (@@ lines) to an existing file."""
+    if not can_write(permission):
+        return _err("Write denied: current permission mode is read-only.")
+    blocked = protected_path_reason(path)
+    if blocked:
+        return _err(blocked, path=path)
+    try:
+        target = resolve_in_workspace(workspace, path)
+    except PermissionError as e:
+        return _err(str(e))
+    if not target.is_file():
+        return _err(f"Not a file: {path}")
+    rel = path.replace("\\", "/")
+    decoded = _read_text_or_err(target)
+    if isinstance(decoded, dict):
+        return decoded
+    text = decoded.text
+    file_encoding = decoded.encoding
+    write_bom = decoded.had_bom
+    newline = _detect_newline(text)
+    from tools.patch_apply import apply_unified_patch_to_text
+
+    updated, perr = apply_unified_patch_to_text(text, patch)
+    if perr:
+        return _err(perr, path=path)
+    assert updated is not None
+    if _normalize_newlines(updated) == _normalize_newlines(text):
+        return _err(
+            "apply_patch made no change — patch matches current file.",
+            path=path,
+            no_op=True,
+        )
+    if backups:
+        backups.backup_before_write(target, rel, "apply_patch", created=False)
+    try:
+        _atomic_write_text(
+            target,
+            updated,
+            newline=newline,
+            encoding=file_encoding,
+            write_bom=write_bom,
+        )
+    except OSError as e:
+        return _err(str(e))
+    return _ok({"path": path, "applied_as": "apply_patch", "encoding": file_encoding})
+
+
 def tool_rename_file(
     workspace: Path,
     old_path: str,

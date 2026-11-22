@@ -53,6 +53,8 @@ LLM_STREAM_INCLUDE_USAGE = True
 # How often to append a "still working" line while waiting (status bar updates every 4s).
 ACTIVITY_HEARTBEAT_LOG_SEC = 20
 MAX_AGENT_ITERATIONS = 30
+# Warn in the activity bar when a turn is running low on tool steps.
+TURN_BUDGET_WARN_RATIO = float(os.environ.get("MAGENT_TURN_BUDGET_WARN_RATIO", "0.7"))
 # Textual UI: max prompts waiting while a turn is in progress (0 = reject new prompts).
 MAX_QUEUED_PROMPTS = 3
 # When busy, show Interrupt vs Queue dialog (False = auto-queue like before).
@@ -82,6 +84,13 @@ SYNTAX_GATE_ENABLED = True
 SYNTAX_GATE_MAX_RETRIES = 4
 # If True, valid=null (missing Node/tsc/PyYAML, etc.) also blocks completion.
 SYNTAX_GATE_STRICT_UNKNOWN = False
+# When .ts/.tsx were edited and tsconfig exists, run tsc --noEmit before finishing.
+TYPECHECK_GATE_ENABLED = os.environ.get("MAGENT_TYPECHECK_GATE", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+TYPECHECK_GATE_MAX_RETRIES = int(os.environ.get("MAGENT_TYPECHECK_GATE_MAX_RETRIES", "2"))
 
 # Show unified diff in the chat log after write_file / edit_file (Cursor-style +/- summary).
 SHOW_EDIT_DIFF_ON_SAVE = True

@@ -324,18 +324,36 @@ def handle_slash_command(
         return CommandResult(True)
 
     if cmd == "/status":
+        from core.context_manager import estimate_message_chars
+        from core.llm_stream_stats import chars_to_token_estimate
         from tools.project_verify import doctor_verify_lines
+        from tools.status_report import (
+            last_turn_lines,
+            project_rules_line,
+            trust_config_lines,
+            vision_line,
+        )
         from tools.verification import toolchain_status_lines
 
         online = lmstudio.is_reachable()
         ui.status(f"LM Studio: {'online' if online else 'offline'}")
         ui.status(f"Model: {session.model_id}")
+        ui.status(vision_line(session.model_id))
         ui.status(f"Workspace: {session.workspace.resolve()}")
         ui.status(f"Permission: {session.permission.value}")
         sid = session.session_record.id if session.session_record else "—"
         ui.status(f"Session: {sid}")
         ui.status(f"Messages in context: {len(session.messages)}")
+        ui.status(
+            f"Context estimate: ~{chars_to_token_estimate(estimate_message_chars(session.messages))} tokens"
+        )
+        ui.status(project_rules_line(session.workspace))
         ui.status(f"Global memory file: {GLOBAL_FILE}")
+        ui.status("Trust gates:")
+        for line in trust_config_lines():
+            ui.status(f"  {line}")
+        for line in last_turn_lines(session.last_turn_trust):
+            ui.status(line)
         for line in doctor_verify_lines(session.workspace):
             ui.status(f"  {line}")
         ui.status("Syntax toolchain:")

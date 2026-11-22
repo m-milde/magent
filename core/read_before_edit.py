@@ -13,7 +13,7 @@ from pathlib import Path
 from security.protected_paths import normalize_rel_path
 
 READ_TOOLS = frozenset({"read_file"})
-WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+WRITE_TOOLS = frozenset({"write_file", "edit_file", "apply_patch"})
 
 
 def record_path_read(paths_read: set[str], rel_path: str) -> None:

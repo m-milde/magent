@@ -76,7 +76,8 @@ magent -w "E:\path\to\project"
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`
 - **Permissions** (`/permissions`): read-only → edit → full (PowerShell)
 - **Syntax gate (Phase A)** + **validators (Phase B)** — universal lint, py/js/css/html, React TS via `tsc`/esbuild; `/status` shows toolchain. See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for Phases C–E.
-- **Edit diffs** — after each `write_file` / `edit_file`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
+- **Edit diffs** — after `write_file` / `edit_file` / `apply_patch`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
+- **`apply_patch`** — unified-diff hunks for surgical multi-line edits; **`outline_file`** for quick HTML/CSS/JS structure; project rules from `.local-agent/rules.md` or `AGENTS.md`
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
 - **Context trim** — shrinks old tool output, sizes limit from LM Studio when possible; warns in status when full
 - **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart
@@ -166,6 +167,7 @@ tools/validator_capabilities.py  # Node/tsc/esbuild probe
 security/                 # Workspace guard, confirms, diff_format
 memory/                   # Sessions + project memory
 docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
+docs/ROADMAP.md                 # Feature tiers + what's done / next
 docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU + LM Studio
 ```
 

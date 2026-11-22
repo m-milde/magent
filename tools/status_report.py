@@ -1,0 +1,61 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""Lines for /status v2 — trust gates + vision hints."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from config import (
+    BUILTIN_WEB_SMOKE_ENABLED,
+    BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT,
+    DELIVERY_GATE_ENABLED,
+    MAX_AGENT_ITERATIONS,
+    READ_BEFORE_EDIT_ENABLED,
+    SYNTAX_GATE_ENABLED,
+    TYPECHECK_GATE_ENABLED,
+)
+from core.turn_completion import TurnTrustReport
+from core.vision import model_supports_vision
+from memory.project_rules import RULE_CANDIDATES
+
+
+def trust_config_lines() -> list[str]:
+    return [
+        f"Syntax gate: {'on' if SYNTAX_GATE_ENABLED else 'off'}",
+        f"Typecheck gate (tsc): {'on' if TYPECHECK_GATE_ENABLED else 'off'}",
+        f"Delivery gate: {'on' if DELIVERY_GATE_ENABLED else 'off'}",
+        f"Read-before-edit: {'on' if READ_BEFORE_EDIT_ENABLED else 'off'}",
+        f"Web smoke: {'on' if BUILTIN_WEB_SMOKE_ENABLED else 'off'}",
+        (
+            "Vision required on web edit: "
+            + ("yes" if BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT else "no (4GB-friendly)")
+        ),
+        f"Max agent steps per turn: {MAX_AGENT_ITERATIONS}",
+    ]
+
+
+def project_rules_line(workspace: Path) -> str:
+    ws = workspace.resolve()
+    for rel in RULE_CANDIDATES:
+        if (ws / rel).is_file():
+            return f"Project rules: loaded from {rel}"
+    return "Project rules: none (add .local-agent/rules.md or AGENTS.md)"
+
+
+def vision_line(model_id: str) -> str:
+    if model_supports_vision(model_id):
+        return f"Vision (smoke QA): supported for model {model_id}"
+    return (
+        f"Vision (smoke QA): not supported for {model_id} "
+        "(use a VLM or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False)"
+    )
+
+
+def last_turn_lines(trust: TurnTrustReport | None) -> list[str]:
+    if not trust:
+        return ["Last completed turn: (none yet this session)"]
+    return ["Last completed turn gates:"] + [f"  {ln}" for ln in trust.as_completion_lines()]

@@ -26,7 +26,7 @@ from tools.validator_capabilities import (
 )
 from tools.web_coherence import expand_web_related_paths, web_coherence_checks
 
-EDIT_TOUCH_TOOLS = frozenset({"write_file", "edit_file"})
+EDIT_TOUCH_TOOLS = frozenset({"write_file", "edit_file", "apply_patch"})
 
 SYNTAX_CHECK_EXTENSIONS = frozenset(
     {

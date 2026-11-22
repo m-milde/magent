@@ -20,6 +20,9 @@ from config import (
     LM_STUDIO_API_KEY,
     LM_STUDIO_BASE_URL,
     MAX_AGENT_ITERATIONS,
+    TURN_BUDGET_WARN_RATIO,
+    TYPECHECK_GATE_ENABLED,
+    TYPECHECK_GATE_MAX_RETRIES,
     PermissionMode,
     SYNTAX_GATE_ENABLED,
     SYNTAX_GATE_MAX_RETRIES,
@@ -236,6 +239,7 @@ class AgentSession:
     _client_closed: bool = field(default=False, repr=False)
     _turn_messages_backup: list[dict[str, Any]] | None = field(default=None, repr=False)
     startup_notices: list[str] = field(default_factory=list)
+    last_turn_trust: TurnTrustReport | None = None
 
     def __post_init__(self) -> None:
         self.client = OpenAI(
@@ -344,6 +348,7 @@ class AgentSession:
             trust=turn_trust,
             path_crosscheck=cross,
         )
+        self.last_turn_trust = turn_trust
         self.persist(last_user_preview=user_text)
         return AgentRunResult(True, assistant_text=out_text, iterations=iteration)
 
@@ -514,6 +519,7 @@ class AgentSession:
         final_text = ""
         auto_continues = 0
         syntax_gate_retries = 0
+        typecheck_gate_retries = 0
         web_smoke_gate_retries = 0
         verify_gate_retries = 0
         work_claim_retries = 0
@@ -531,8 +537,14 @@ class AgentSession:
 
         ui.begin_turn_activity()
         try:
+            warn_at = max(1, int(MAX_AGENT_ITERATIONS * TURN_BUDGET_WARN_RATIO))
             for iteration in range(1, MAX_AGENT_ITERATIONS + 1):
                 ui.iteration_start(iteration)
+                if iteration >= warn_at:
+                    ui.activity_note(
+                        f"Turn budget {iteration}/{MAX_AGENT_ITERATIONS} — "
+                        "finish or use smaller apply_patch/edit steps."
+                    )
                 ctx_est = chars_to_token_estimate(estimate_message_chars(self.messages))
                 ui.llm_wait_start(iteration, self.model_id, context_tokens_est=ctx_est)
                 stop_heartbeat = threading.Event()
@@ -878,6 +890,38 @@ class AgentSession:
                             error=(
                                 "Syntax verification still failing on edited files after "
                                 f"{SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
+                            ),
+                        )
+
+                if TYPECHECK_GATE_ENABLED and touched_paths:
+                    from tools.project_diagnostics import evaluate_project_typecheck
+
+                    tc_report = evaluate_project_typecheck(self.workspace, touched_paths)
+                    if tc_report.ran and tc_report.passed:
+                        ui.status(
+                            f"Typecheck gate: passed ({tc_report.tsconfig or 'tsc'})"
+                        )
+                    if tc_report.ran and not tc_report.passed:
+                        if typecheck_gate_retries < TYPECHECK_GATE_MAX_RETRIES:
+                            typecheck_gate_retries += 1
+                            ui.status(
+                                "Typecheck gate blocked completion — fix TypeScript errors…"
+                            )
+                            ui.activity_note(
+                                f"Typecheck retry {typecheck_gate_retries}/"
+                                f"{TYPECHECK_GATE_MAX_RETRIES}"
+                            )
+                            push_guidance(self.messages, tc_report.nudge_message())
+                            self.trim_messages(ui)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Project tsc --noEmit still failing after "
+                                f"{TYPECHECK_GATE_MAX_RETRIES} retries."
                             ),
                         )
 

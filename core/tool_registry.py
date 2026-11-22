@@ -40,6 +40,7 @@ ASK_MODE_TOOL_NAMES = frozenset(
         "git_status",
         "git_diff",
         "git_log",
+        "outline_file",
     }
 )
 
@@ -141,6 +142,42 @@ def _build_tool_schemas() -> list[dict]:
                         "replace_all": {"type": "boolean", "default": False},
                     },
                     "required": ["path", "old_string", "new_string"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "apply_patch",
+                "description": (
+                    "Apply a unified diff patch (@@ hunk headers) to one file. "
+                    "Prefer over edit_file for multi-line surgical edits. read_file first."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "patch": {
+                            "type": "string",
+                            "description": "Unified diff hunks only (lines starting with @@, space, +, -).",
+                        },
+                    },
+                    "required": ["path", "patch"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "outline_file",
+                "description": (
+                    "Quick structural outline: HTML regions/ids/classes, CSS selectors, JS function names. "
+                    "Use before large edits."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"],
                 },
             },
         },
@@ -391,6 +428,19 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
                 backups,
             )
             return _attach_syntax_check(ws, result, args.get("path", ""))
+        if name == "apply_patch":
+            result = fs_tools.tool_apply_patch(
+                ws,
+                args["path"],
+                args["patch"],
+                perm,
+                backups,
+            )
+            return _attach_syntax_check(ws, result, args.get("path", ""))
+        if name == "outline_file":
+            from tools.outline import tool_outline_file
+
+            return tool_outline_file(ws, args["path"])
         if name == "create_directory":
             return fs_tools.tool_create_directory(ws, args["path"], perm)
         if name == "rename_file":
