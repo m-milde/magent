@@ -95,6 +95,7 @@ Rules:
 - edit_file: pass a short unique snippet as old_string (a few lines). Never paste the whole file as old_string.
 - To replace most or all of a file, use write_file with the complete new content.
 - Prefer small steps: list/project_tree → read → edit → validate_syntax.
+- read_file a path before edit_file or write_file on that path in the same turn (mAgent blocks blind edits on existing files).
 - Deliver the smallest change that satisfies the user request before expanding scope; if unsure, ask in chat or implement one minimal slice then validate.
 - If the user gives a scope or count (e.g. "exactly 2", "only one loader", "single page"), do not add extra demo sections, animations, or files beyond that scope.
 - When HTML uses href/src to local .css/.js files, those files must exist on disk before you finish the turn — create them with write_file in the same turn.

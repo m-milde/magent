@@ -161,6 +161,31 @@ class OverlayCollectUI(AgentUI):
         for line in report.activity_lines():
             self.status(line)
 
+    def read_before_edit_summary(self, report) -> None:
+        if hasattr(report, "activity_lines"):
+            for line in report.activity_lines():
+                self.status(line)
+
+    def delivery_gate_summary(self, report) -> None:
+        if hasattr(report, "activity_lines"):
+            for line in report.activity_lines():
+                self.status(line)
+
+    def turn_completion_summary(
+        self,
+        *,
+        modified_paths: list[str],
+        trust,
+        path_crosscheck: str | None = None,
+    ) -> None:
+        from core.turn_completion import format_turn_completion_block
+
+        self.status(
+            format_turn_completion_block(
+                modified_paths, trust, path_crosscheck=path_crosscheck
+            )[:500]
+        )
+
     def stream_token(self, token: str) -> None:
         pass
 

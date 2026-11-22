@@ -1,0 +1,101 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""Require read_file before edit_file/write_file on existing paths (per turn)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from security.protected_paths import normalize_rel_path
+
+READ_TOOLS = frozenset({"read_file"})
+WRITE_TOOLS = frozenset({"write_file", "edit_file"})
+
+
+def record_path_read(paths_read: set[str], rel_path: str) -> None:
+    norm = normalize_rel_path(rel_path)
+    if norm:
+        paths_read.add(norm)
+        paths_read.add(norm.lower())
+
+
+def path_was_read(rel_path: str, paths_read: set[str]) -> bool:
+    norm = normalize_rel_path(rel_path)
+    if not norm:
+        return False
+    low = {p.lower() for p in paths_read}
+    return norm in paths_read or norm.lower() in low
+
+
+def read_before_edit_block_reason(
+    workspace: Path,
+    rel_path: str,
+    paths_read: set[str],
+    *,
+    tool: str,
+    allow_create_without_read: bool,
+) -> str | None:
+    """None if the write may proceed; else error text for the tool result."""
+    norm = normalize_rel_path(rel_path)
+    if not norm:
+        return f"Invalid path for {tool}."
+    target = workspace / norm
+    if tool == "write_file" and allow_create_without_read and not target.is_file():
+        return None
+    if not target.is_file() and tool == "edit_file":
+        return None
+    if path_was_read(norm, paths_read):
+        return None
+    return (
+        f"read_file required before {tool} on {norm!r} in this turn. "
+        "read_file the file (or the lines you will change), then retry with an exact old_string."
+    )
+
+
+def read_before_edit_gate_issues(
+    workspace: Path,
+    touched_paths: set[str],
+    paths_read: set[str],
+) -> list[str]:
+    """Paths written this turn without a prior read_file in the same turn."""
+    issues: list[str] = []
+    for rel in sorted(touched_paths):
+        norm = normalize_rel_path(rel)
+        if not norm:
+            continue
+        if not (workspace / norm).is_file():
+            continue
+        if path_was_read(norm, paths_read):
+            continue
+        issues.append(f"{norm}: edited without read_file in this turn")
+    return issues
+
+
+@dataclass
+class ReadBeforeEditGateReport:
+    passed: bool
+    issues: list[str] = field(default_factory=list)
+
+    def activity_lines(self) -> list[str]:
+        if self.passed:
+            return ["Read-before-edit: passed (each edited file was read_file'd this turn)"]
+        lines = ["Read-before-edit: FAIL"]
+        for item in self.issues[:8]:
+            lines.append(f"  • {item}")
+        return lines
+
+
+def read_before_edit_nudge(issues: list[str]) -> str:
+    parts = [
+        "Read-before-edit gate: every edited file must be read_file'd this turn before write/edit.",
+        "",
+    ]
+    for item in issues:
+        parts.append(f"• {item}")
+    parts.append("")
+    parts.append("read_file(path) → copy a short unique span → edit_file with that old_string.")
+    return "\n".join(parts)

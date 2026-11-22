@@ -31,9 +31,10 @@ cd E:\work\magent
 
 After syntax + web coherence gates, if any touched file is `.html` / `.css` / `.js` and the workspace has `index.html`:
 
-1. **HTML source lint** on `index.html` (and any touched `.html`) — malformed closes like `</div class="…">`, tag mismatch, unclosed tags (`BUILTIN_WEB_SMOKE` uses `tools.verification.lint_html`).
+1. **HTML source lint** on **every touched `.html`** plus `index.html` when present — malformed closes like `</div class="…">`, tag mismatch, unclosed tags (`tools.verification.lint_html`).
 2. mAgent starts a tiny static server on a free localhost port.
-3. Chromium (headless) loads the page.
+3. Chromium (headless) loads **each** of those HTML pages (load/JS/DOM layout/contrast per page).
+3b. **Theme toggle + vision PNGs** run on the **primary** page only (`index.html` if it exists, otherwise the touched HTML).
 3a. **DOM layout** (`BUILTIN_WEB_SMOKE_DOM_LAYOUT`): detects flex/grid containers whose child blocks also appear as following siblings (early `</div>` / broken wrapper).
 4. Fails on HTTP error, JS `pageerror`, broken theme toggle (if `#theme-toggle` exists).
 5. **Contrast audit** (`BUILTIN_WEB_SMOKE_CONTRAST`): `body`, `h1`, `#theme-toggle`, `.card`, `.card-text`, buttons — WCAG-style ratio in **light** and **dark** (after toggle).

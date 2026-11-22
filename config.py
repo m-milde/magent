@@ -93,6 +93,11 @@ TARGET_FILE_GATE_ENABLED = True
 # Require user-named paths (.html, .css, .js, …) touched and byte-changed; no UI-component presets.
 DELIVERY_GATE_ENABLED = True
 MAX_WORK_CLAIM_RETRIES = 4
+# Block write_file/edit_file until read_file on the same path this turn (new files exempt).
+READ_BEFORE_EDIT_ENABLED = True
+READ_BEFORE_EDIT_ALLOW_CREATE = True
+# After edits, fail the turn if any touched file was never read_file'd (safety net).
+READ_BEFORE_EDIT_GATE_ON_COMPLETE = True
 
 # Phase C: run .local-agent/verify.yaml hooks after syntax gate (needs FULL for shell).
 VERIFY_GATE_ENABLED = True

@@ -43,6 +43,9 @@ from config import (
     VERIFY_GATE_SKIP_WITHOUT_FULL,
     PROMPT_FOR_FULL_SHELL,
     WORK_CLAIM_GATE_ENABLED,
+    READ_BEFORE_EDIT_ENABLED,
+    READ_BEFORE_EDIT_ALLOW_CREATE,
+    READ_BEFORE_EDIT_GATE_ON_COMPLETE,
 )
 from core.llm_chat import complete_chat
 from core import lmstudio
@@ -52,6 +55,18 @@ from core.turn_repair import cap_tool_result, repair_orphan_tool_calls, sanitize
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import build_system_prompt_for_turn
 from core.persist_ui import PersistResult
+from core.read_before_edit import (
+    ReadBeforeEditGateReport,
+    read_before_edit_block_reason,
+    read_before_edit_gate_issues,
+    read_before_edit_nudge,
+    record_path_read,
+)
+from core.turn_completion import (
+    DeliveryGateReport,
+    TurnTrustReport,
+    assistant_disk_path_crosscheck,
+)
 from core.turn_integrity import (
     collect_target_paths,
     failing_targets,
@@ -299,6 +314,39 @@ class AgentSession:
             on_warn=_warn,
         )
 
+    def finish_successful_turn(
+        self,
+        ui: AgentUI,
+        *,
+        user_text: str,
+        assistant_text: str,
+        touched_paths: set[str],
+        turn_trust: TurnTrustReport,
+        iteration: int,
+    ) -> AgentRunResult:
+        cross = assistant_disk_path_crosscheck(
+            assistant_text, touched_paths, self.workspace
+        )
+        out_text = assistant_text
+        if cross:
+            out_text = (
+                f"{assistant_text.rstrip()}\n\n{cross}"
+                if assistant_text.strip()
+                else cross
+            )
+        if turn_trust.read_before_edit == "passed":
+            ui.read_before_edit_summary(ReadBeforeEditGateReport(passed=True))
+        if turn_trust.delivery == "passed":
+            ui.delivery_gate_summary(DeliveryGateReport(passed=True))
+        modified = sorted({p.replace("\\", "/") for p in touched_paths})
+        ui.turn_completion_summary(
+            modified_paths=modified,
+            trust=turn_trust,
+            path_crosscheck=cross,
+        )
+        self.persist(last_user_preview=user_text)
+        return AgentRunResult(True, assistant_text=out_text, iterations=iteration)
+
     def record_turn_to_project_memory(
         self, user_text: str, result: AgentRunResult
     ) -> None:
@@ -471,10 +519,13 @@ class AgentSession:
         work_claim_retries = 0
         target_file_gate_retries = 0
         delivery_gate_retries = 0
+        read_before_edit_retries = 0
+        paths_read_this_turn: set[str] = set()
         touched_paths: set[str] = set()
         successful_edits = 0
         failed_edits: list[dict[str, str]] = []
         file_digests_before = snapshot_file_digests_for_delivery(self.workspace, user_text)
+        turn_trust = TurnTrustReport()
         last_tool_signature = ""
         repeat_streak = 0
 
@@ -657,7 +708,36 @@ class AgentSession:
                             if tool_path:
                                 run_label += f" → {tool_path}"
                             ui.activity_note(f"{run_label}…")
-                            result = cap_tool_result(name, execute_tool(name, args, ctx))
+                            result: dict[str, Any]
+                            blocked: str | None = None
+                            if (
+                                READ_BEFORE_EDIT_ENABLED
+                                and name in ("edit_file", "write_file")
+                                and tool_path
+                            ):
+                                blocked = read_before_edit_block_reason(
+                                    self.workspace,
+                                    tool_path,
+                                    paths_read_this_turn,
+                                    tool=name,
+                                    allow_create_without_read=READ_BEFORE_EDIT_ALLOW_CREATE,
+                                )
+                            if blocked:
+                                ui.activity_note(
+                                    f"Read-before-edit: blocked {name} → {tool_path}"
+                                )
+                                result = {
+                                    "success": False,
+                                    "error": blocked,
+                                    "read_before_edit": True,
+                                    "path": tool_path,
+                                }
+                            else:
+                                result = cap_tool_result(
+                                    name, execute_tool(name, args, ctx)
+                                )
+                            if name == "read_file" and result.get("success"):
+                                record_path_read(paths_read_this_turn, tool_path)
                             if (
                                 name == "run_terminal"
                                 and PROMPT_FOR_FULL_SHELL
@@ -773,6 +853,8 @@ class AgentSession:
                         strict_unknown=SYNTAX_GATE_STRICT_UNKNOWN,
                     )
                     ui.syntax_gate_summary(gate_report)
+                    if gate_report.passed:
+                        turn_trust.syntax = "passed"
                     if not gate_report.passed:
                         gate_blocked = True
                         if syntax_gate_retries < SYNTAX_GATE_MAX_RETRIES:
@@ -906,6 +988,10 @@ class AgentSession:
                             ui.status(
                                 "Task finished — browser issues left for later (/smoke)."
                             )
+                    if web_smoke.passed:
+                        turn_trust.web_smoke = "passed"
+                    elif web_smoke.skipped:
+                        turn_trust.web_smoke = "skipped"
 
                 if VERIFY_GATE_ENABLED and touched_paths:
                     verify_perm = self.permission
@@ -981,6 +1067,45 @@ class AgentSession:
                                 f"{VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
                             ),
                         )
+                    if verify_report.passed:
+                        turn_trust.verify = "passed"
+                    elif verify_report.skipped:
+                        turn_trust.verify = "skipped"
+
+                if (
+                    not self.ask_mode
+                    and READ_BEFORE_EDIT_GATE_ON_COMPLETE
+                    and READ_BEFORE_EDIT_ENABLED
+                    and successful_edits > 0
+                ):
+                    rb_issues = read_before_edit_gate_issues(
+                        self.workspace, touched_paths, paths_read_this_turn
+                    )
+                    if rb_issues:
+                        ui.read_before_edit_summary(
+                            ReadBeforeEditGateReport(passed=False, issues=rb_issues)
+                        )
+                        if read_before_edit_retries < MAX_WORK_CLAIM_RETRIES:
+                            read_before_edit_retries += 1
+                            ui.status(
+                                "Read-before-edit gate — read_file then edit again…"
+                            )
+                            push_guidance(
+                                self.messages, read_before_edit_nudge(rb_issues)
+                            )
+                            self.trim_messages(ui)
+                            continue
+                        self.persist(last_user_preview=user_text)
+                        return AgentRunResult(
+                            False,
+                            assistant_text=final_text,
+                            iterations=iteration,
+                            error=(
+                                "Edited files were not read_file'd this turn before writing. "
+                                f"{rb_issues[0]}"
+                            ),
+                        )
+                    turn_trust.read_before_edit = "passed"
 
                 if (
                     not self.ask_mode
@@ -995,6 +1120,9 @@ class AgentSession:
                         file_digests_before=file_digests_before,
                     )
                     if delivery_issues:
+                        ui.delivery_gate_summary(
+                            DeliveryGateReport(passed=False, issues=delivery_issues)
+                        )
                         if delivery_gate_retries < MAX_WORK_CLAIM_RETRIES:
                             delivery_gate_retries += 1
                             ui.status(
@@ -1019,6 +1147,8 @@ class AgentSession:
                                 f"{delivery_issues[0]}"
                             ),
                         )
+                    else:
+                        turn_trust.delivery = "passed"
 
                 if (
                     not self.ask_mode
@@ -1154,8 +1284,14 @@ class AgentSession:
                         ),
                     )
 
-                self.persist(last_user_preview=user_text)
-                return AgentRunResult(True, assistant_text=final_text, iterations=iteration)
+                return self.finish_successful_turn(
+                    ui,
+                    user_text=user_text,
+                    assistant_text=final_text,
+                    touched_paths=touched_paths,
+                    turn_trust=turn_trust,
+                    iteration=iteration,
+                )
 
             last_raw = _last_assistant_raw(self.messages)
             if successful_edits > 0:
@@ -1167,14 +1303,16 @@ class AgentSession:
                     if is_reasoning_only_reply(last_raw)
                     else "empty"
                 )
-                self.persist(last_user_preview=user_text)
-                return AgentRunResult(
-                    True,
+                return self.finish_successful_turn(
+                    ui,
+                    user_text=user_text,
                     assistant_text=(
                         "Task finished — files were updated on disk and verification "
                         f"passed. The model's last reply was {detail}; see edit diffs above."
                     ),
-                    iterations=iteration,
+                    touched_paths=touched_paths,
+                    turn_trust=turn_trust,
+                    iteration=iteration,
                 )
             self.persist(last_user_preview=user_text)
             return AgentRunResult(

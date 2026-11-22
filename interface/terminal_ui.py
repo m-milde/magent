@@ -198,6 +198,53 @@ class AgentUI:
                 style = "muted"
             console.print(f"[{style}]{line}[/]")
 
+    def read_before_edit_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            if "FAIL" in line:
+                style = "status.bad"
+            elif "passed" in line.lower():
+                style = "status.ok"
+            else:
+                style = "muted"
+            console.print(f"[{style}]{line}[/]")
+
+    def delivery_gate_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            if line.startswith("Delivery gate: FAIL"):
+                style = "status.bad"
+            elif "passed" in line.lower():
+                style = "status.ok"
+            else:
+                style = "muted"
+            console.print(f"[{style}]{line}[/]")
+
+    def turn_completion_summary(
+        self,
+        *,
+        modified_paths: list[str],
+        trust,
+        path_crosscheck: str | None = None,
+    ) -> None:
+        from core.turn_completion import format_turn_completion_block
+
+        body = format_turn_completion_block(
+            modified_paths, trust, path_crosscheck=path_crosscheck
+        )
+        console.print()
+        console.print(
+            Panel(
+                Text(body),
+                title="[status.ok]Completion[/]",
+                border_style="#7DD3A0",
+                box=panel_box(),
+                padding=(0, 1),
+            )
+        )
+
     def iteration_start(self, n: int) -> None:
         self.status(f"Step {n}…")
 

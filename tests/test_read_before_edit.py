@@ -1,0 +1,57 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.read_before_edit import (
+    path_was_read,
+    read_before_edit_block_reason,
+    read_before_edit_gate_issues,
+    record_path_read,
+)
+
+
+class ReadBeforeEditTests(unittest.TestCase):
+    def test_block_edit_without_read(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "a.txt").write_text("hi", encoding="utf-8")
+            read: set[str] = set()
+            err = read_before_edit_block_reason(
+                ws, "a.txt", read, tool="edit_file", allow_create_without_read=True
+            )
+            self.assertIsNotNone(err)
+
+    def test_allow_write_new_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            err = read_before_edit_block_reason(
+                ws, "new.txt", set(), tool="write_file", allow_create_without_read=True
+            )
+            self.assertIsNone(err)
+
+    def test_edit_after_read_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "a.txt").write_text("hi", encoding="utf-8")
+            read: set[str] = set()
+            record_path_read(read, "a.txt")
+            self.assertTrue(path_was_read("a.txt", read))
+            err = read_before_edit_block_reason(
+                ws, "a.txt", read, tool="edit_file", allow_create_without_read=True
+            )
+            self.assertIsNone(err)
+
+    def test_gate_catches_unread_touched(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "index.html").write_text("<p>x</p>", encoding="utf-8")
+            issues = read_before_edit_gate_issues(ws, {"index.html"}, set())
+            self.assertEqual(len(issues), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

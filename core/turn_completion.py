@@ -1,0 +1,112 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""Turn trust: gate status, disk vs chat paths, completion summary for the UI."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from core.turn_integrity import assistant_cites_backup_snapshot, paths_mentioned
+
+_GATE_PASSED = "passed"
+_GATE_SKIPPED = "skipped"
+_GATE_FAILED = "failed"
+
+
+@dataclass
+class DeliveryGateReport:
+    passed: bool
+    issues: list[str] = field(default_factory=list)
+
+    def activity_lines(self) -> list[str]:
+        if self.passed:
+            return ["Delivery gate: passed (named paths touched, file bytes changed)"]
+        lines = ["Delivery gate: FAIL"]
+        for item in self.issues[:8]:
+            lines.append(f"  • {item}")
+        return lines
+
+
+@dataclass
+class TurnTrustReport:
+    """Per-turn gate outcomes shown at completion (no component presets)."""
+
+    syntax: str = _GATE_SKIPPED
+    delivery: str = _GATE_SKIPPED
+    read_before_edit: str = _GATE_SKIPPED
+    web_smoke: str = _GATE_SKIPPED
+    verify: str = _GATE_SKIPPED
+
+    def as_completion_lines(self) -> list[str]:
+        return [
+            f"Syntax: {self.syntax}",
+            f"Delivery: {self.delivery}",
+            f"Read-before-edit: {self.read_before_edit}",
+            f"Web smoke: {self.web_smoke}",
+            f"Verify hooks: {self.verify}",
+        ]
+
+
+def assistant_disk_path_crosscheck(
+    assistant_text: str,
+    touched_paths: set[str],
+    workspace: Path,
+) -> str | None:
+    """Warn when the model's summary paths do not match this turn's disk edits."""
+    touched = {p.replace("\\", "/") for p in touched_paths if p}
+    if assistant_cites_backup_snapshot(assistant_text):
+        disk = ", ".join(sorted(touched)) if touched else "(none)"
+        return (
+            "Note (mAgent): the summary cited mAgent's backups/… store, not the live workspace. "
+            f"Files actually updated this turn: {disk}."
+        )
+
+    claimed = {p.replace("\\", "/") for p in paths_mentioned(assistant_text, workspace=workspace)}
+    claimed = {p for p in claimed if not p.lower().startswith("backups/")}
+
+    if not touched and claimed:
+        return (
+            "Note (mAgent): the summary mentioned "
+            f"{', '.join(sorted(claimed))}, but no write_file/edit_file succeeded this turn."
+        )
+    if not claimed or not touched:
+        return None
+
+    claimed_files = {p for p in claimed if (workspace / p).is_file() or "/" in p}
+    only_chat = sorted(claimed_files - touched)
+    if only_chat:
+        return (
+            "Note (mAgent): the summary mentioned "
+            f"{', '.join(only_chat)}, but this turn only updated "
+            f"{', '.join(sorted(touched))} on disk."
+        )
+    if claimed_files and touched and not claimed_files.intersection(touched):
+        return (
+            "Note (mAgent): the summary cited "
+            f"{', '.join(sorted(claimed_files))}; disk updates were "
+            f"{', '.join(sorted(touched))}."
+        )
+    return None
+
+
+def format_turn_completion_block(
+    modified_paths: list[str],
+    trust: TurnTrustReport,
+    *,
+    path_crosscheck: str | None = None,
+) -> str:
+    lines = ["── Turn complete (verified on disk) ──"]
+    if modified_paths:
+        lines.append("Files updated: " + ", ".join(modified_paths))
+    else:
+        lines.append("Files updated: (none — read-only or no successful edits)")
+    lines.append("Trust gates:")
+    for gate_line in trust.as_completion_lines():
+        lines.append(f"  · {gate_line}")
+    if path_crosscheck:
+        lines.append(path_crosscheck)
+    return "\n".join(lines)

@@ -3,6 +3,8 @@
 This document describes how mAgent checks edits today and planned improvements (Phases C–E).  
 **Primary stack assumed:** HTML, CSS, JS, Python, React + TypeScript.
 
+**Static HTML on a small GPU:** see [RELIABLE_STATIC_WEB.md](RELIABLE_STATIC_WEB.md) (LM Studio models, `config.py` profile, prompts).
+
 ## Implemented: Phase A — completion gate
 
 When the model stops calling tools and tries to end a turn:

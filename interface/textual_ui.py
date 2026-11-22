@@ -280,6 +280,42 @@ class TextualAgentUI:
             else:
                 self._activity_line(line)
 
+    def read_before_edit_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            if "FAIL" in line:
+                self._activity_line(f"[{ERROR}]{escape(line)}[/]")
+            elif "passed" in line.lower():
+                self._activity_line(f"[{SUCCESS}]{escape(line)}[/]")
+            else:
+                self._activity_line(escape(line))
+
+    def delivery_gate_summary(self, report) -> None:
+        if not hasattr(report, "activity_lines"):
+            return
+        for line in report.activity_lines():
+            if "FAIL" in line:
+                self._activity_line(f"[{ERROR}]{escape(line)}[/]")
+            elif "passed" in line.lower():
+                self._activity_line(f"[{SUCCESS}]{escape(line)}[/]")
+            else:
+                self._activity_line(escape(line))
+
+    def turn_completion_summary(
+        self,
+        *,
+        modified_paths: list[str],
+        trust,
+        path_crosscheck: str | None = None,
+    ) -> None:
+        from core.turn_completion import format_turn_completion_block
+
+        block = format_turn_completion_block(
+            modified_paths, trust, path_crosscheck=path_crosscheck
+        )
+        self._write(f"\n[bold {SUCCESS}]Completion[/]\n[{FG_MUTED}]{escape(block)}[/]\n")
+
     def stream_token(self, token: str) -> None:
         self._write(escape(token))
 

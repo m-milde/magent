@@ -47,13 +47,56 @@ def _entry_html(workspace: Path) -> Path | None:
     return None
 
 
-def _html_paths_to_audit(workspace: Path, entry_rel: str, touched_paths: list[str] | None) -> list[str]:
-    paths = {entry_rel.replace("\\", "/")}
+def collect_smoke_html_pages(
+    workspace: Path,
+    touched_paths: list[str] | None,
+    *,
+    primary_entry: str | None = None,
+) -> list[str]:
+    """Every .html/.htm to lint and load in Playwright: touched files + index when present."""
+    ws = workspace.resolve()
+    pages: set[str] = set()
     for rel in touched_paths or []:
         norm = rel.replace("\\", "/")
-        if PurePosixPath(norm).suffix.lower() in (".html", ".htm"):
-            paths.add(norm)
-    return sorted(paths)
+        if PurePosixPath(norm).suffix.lower() not in (".html", ".htm"):
+            continue
+        if (ws / norm).is_file():
+            pages.add(norm)
+    if primary_entry and (ws / primary_entry).is_file():
+        pages.add(primary_entry.replace("\\", "/"))
+    entry = _entry_html(ws)
+    if entry is not None:
+        pages.add(entry.relative_to(ws).as_posix())
+    return sorted(pages)
+
+
+def resolve_primary_smoke_page(
+    workspace: Path,
+    touched_paths: list[str] | None,
+) -> str | None:
+    """Main page for theme toggle + vision screenshots (index.html preferred)."""
+    ws = workspace.resolve()
+    entry = _entry_html(ws)
+    if entry is not None:
+        return entry.relative_to(ws).as_posix()
+    for rel in sorted(collect_smoke_html_pages(ws, touched_paths, primary_entry=None)):
+        if (ws / rel).is_file():
+            return rel
+    return None
+
+
+def _html_paths_to_audit(workspace: Path, touched_paths: list[str] | None) -> list[str]:
+    primary = resolve_primary_smoke_page(workspace, touched_paths)
+    return collect_smoke_html_pages(workspace, touched_paths, primary_entry=primary)
+
+
+def _screenshot_filename(page_rel: str, kind: str) -> str:
+    norm = page_rel.replace("\\", "/")
+    if Path(norm).name.lower() == "index.html":
+        return f"smoke-{kind}.png"
+    stem = PurePosixPath(norm).stem or "page"
+    safe = stem.replace(" ", "_")[:48]
+    return f"smoke-{safe}-{kind}.png"
 
 
 def _free_port() -> int:
@@ -99,17 +142,18 @@ def _rel_smoke_path(workspace: Path, filename: str) -> str:
 def _run_checks(
     workspace: Path,
     port: int,
-    entry_rel: str,
+    page_rel: str,
     *,
     capture_screenshots: bool,
     dom_layout_check: bool,
+    run_theme_toggle: bool,
 ) -> tuple[list[str], list[str]]:
     from playwright.sync_api import sync_playwright
 
     js_errors: list[str] = []
     failures: list[str] = []
     artifacts: list[str] = []
-    url = f"http://127.0.0.1:{port}/{entry_rel.replace(chr(92), '/')}"
+    url = f"http://127.0.0.1:{port}/{page_rel.replace(chr(92), '/')}"
     shot_dir = smoke_screenshot_dir(workspace) if capture_screenshots else None
 
     with sync_playwright() as pw:
@@ -123,7 +167,7 @@ def _run_checks(
             resp = page.goto(url, wait_until="domcontentloaded", timeout=25_000)
             if resp is None or not resp.ok:
                 status = resp.status if resp else "no response"
-                return [f"GET {entry_rel} failed (HTTP {status})"], artifacts
+                return [f"GET {page_rel} failed (HTTP {status})"], artifacts
             page.wait_for_timeout(150)
             if js_errors:
                 return [f"JavaScript error on load: {js_errors[0][:500]}"], artifacts
@@ -133,16 +177,17 @@ def _run_checks(
                 if layout_issues:
                     return layout_issues[:3], artifacts
 
-            if shot_dir is not None:
-                light_path = shot_dir / "smoke-light.png"
+            if shot_dir is not None and capture_screenshots:
+                light_name = _screenshot_filename(page_rel, "light")
+                light_path = shot_dir / light_name
                 page.screenshot(path=str(light_path), full_page=True)
-                artifacts.append(_rel_smoke_path(workspace, "smoke-light.png"))
+                artifacts.append(_rel_smoke_path(workspace, light_name))
 
             if BUILTIN_WEB_SMOKE_CONTRAST:
                 failures.extend(audit_page_contrast(page, theme="light"))
 
             toggle = page.locator("#theme-toggle")
-            if toggle.count() > 0 and toggle.first.is_visible():
+            if run_theme_toggle and toggle.count() > 0 and toggle.first.is_visible():
                 body = page.locator("body")
                 bg_before = body.evaluate("el => getComputedStyle(el).backgroundColor")
                 toggle.first.click()
@@ -157,10 +202,11 @@ def _run_checks(
                         "Theme toggle: body.dark-mode set but background did not change — "
                         "map dark-mode in CSS (e.g. body.dark-mode { background-color: ... })"
                     ], artifacts
-                if shot_dir is not None:
-                    dark_path = shot_dir / "smoke-dark.png"
+                if shot_dir is not None and capture_screenshots:
+                    dark_name = _screenshot_filename(page_rel, "dark")
+                    dark_path = shot_dir / dark_name
                     page.screenshot(path=str(dark_path), full_page=True)
-                    artifacts.append(_rel_smoke_path(workspace, "smoke-dark.png"))
+                    artifacts.append(_rel_smoke_path(workspace, dark_name))
                 if BUILTIN_WEB_SMOKE_CONTRAST:
                     failures.extend(audit_page_contrast(page, theme="dark"))
         finally:
@@ -168,22 +214,63 @@ def _run_checks(
     return failures, artifacts
 
 
+def _run_checks_all_pages(
+    workspace: Path,
+    port: int,
+    pages: list[str],
+    primary_rel: str,
+) -> tuple[list[str], list[str]]:
+    failures: list[str] = []
+    artifacts: list[str] = []
+    for page_rel in pages:
+        is_primary = page_rel == primary_rel
+        page_failures, page_artifacts = _run_checks(
+            workspace,
+            port,
+            page_rel,
+            capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS and is_primary,
+            dom_layout_check=BUILTIN_WEB_SMOKE_DOM_LAYOUT,
+            run_theme_toggle=is_primary,
+        )
+        for item in page_failures:
+            failures.append(f"{page_rel}: {item}"[:800])
+        for art in page_artifacts:
+            if art not in artifacts:
+                artifacts.append(art)
+        if len(failures) >= 8:
+            break
+    return failures, artifacts
+
+
 def should_run_builtin_web_smoke(workspace: Path, touched_paths: set[str] | list[str]) -> bool:
     touched = [p.replace("\\", "/") for p in touched_paths]
     if not touched or not _touched_web_files(touched):
         return False
-    return _entry_html(workspace) is not None
+    if _entry_html(workspace) is not None:
+        return True
+    for rel in touched:
+        if PurePosixPath(rel).suffix.lower() in (".html", ".htm"):
+            if (workspace / rel).is_file():
+                return True
+    return False
 
 
 def _execute_web_smoke(
     ws: Path,
-    entry_rel: str,
+    primary_rel: str,
     *,
     skip_if_unavailable: bool,
     touched_paths: list[str] | None = None,
 ) -> VerifyGateReport:
     report = VerifyGateReport(config_path=None, title=GATE_TITLE)
-    html_audit = audit_html_sources(ws, _html_paths_to_audit(ws, entry_rel, touched_paths))
+    pages = collect_smoke_html_pages(ws, touched_paths, primary_entry=primary_rel)
+    if not pages:
+        report.failures.append(
+            {"name": GATE_TITLE, "error": "No .html pages to smoke-test in workspace"}
+        )
+        report.passed = False
+        return report
+    html_audit = audit_html_sources(ws, pages)
     if html_audit:
         report.failures.append(
             {"name": "HTML structure", "error": html_audit[0]},
@@ -219,13 +306,7 @@ def _execute_web_smoke(
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        failures, artifacts = _run_checks(
-            ws,
-            port,
-            entry_rel,
-            capture_screenshots=BUILTIN_WEB_SMOKE_SCREENSHOTS,
-            dom_layout_check=BUILTIN_WEB_SMOKE_DOM_LAYOUT,
-        )
+        failures, artifacts = _run_checks_all_pages(ws, port, pages, primary_rel)
         report.artifacts = artifacts
     except Exception as e:
         msg = str(e)
@@ -293,7 +374,8 @@ def tool_run_web_smoke(workspace: Path, *, skip_if_unavailable: bool) -> dict[st
     if report.passed and report.hooks_run:
         out["message"] = (
             "Built-in headless Chromium smoke passed (mAgent venv). "
-            "Checks HTML structure, DOM layout (flex/grid orphans), load, JS, theme toggle, "
+            "Checks HTML structure on each touched page, DOM layout (flex/grid orphans), load, JS, "
+            "theme toggle on primary page, "
             "WCAG-style contrast (light+dark), screenshots."
         )
         if report.artifacts:
@@ -313,12 +395,16 @@ def evaluate_builtin_web_smoke(
         report.passed = True
         return report
 
-    entry = _entry_html(ws)
-    assert entry is not None
-    entry_rel = entry.relative_to(ws).as_posix()
+    primary = resolve_primary_smoke_page(ws, list(touched_paths))
+    if primary is None:
+        report.failures.append(
+            {"name": GATE_TITLE, "error": "No loadable .html page in workspace"}
+        )
+        report.passed = False
+        return report
     return _execute_web_smoke(
         ws,
-        entry_rel,
+        primary,
         skip_if_unavailable=skip_if_unavailable,
         touched_paths=[p.replace("\\", "/") for p in touched_paths],
     )

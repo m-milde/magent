@@ -166,6 +166,7 @@ tools/validator_capabilities.py  # Node/tsc/esbuild probe
 security/                 # Workspace guard, confirms, diff_format
 memory/                   # Sessions + project memory
 docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
+docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU + LM Studio
 ```
 
 ## License
