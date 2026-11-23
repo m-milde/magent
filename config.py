@@ -47,6 +47,8 @@ CONTEXT_STALE_TOOL_MAX_CHARS = 1800
 CONTEXT_TOOL_CALL_ARG_MAX_CHARS = 1200
 CONTEXT_RESERVE_TOKENS = 4096  # headroom for reply + tools when sizing from LM Studio ctx
 CONTEXT_WARN_RATIO = 0.85
+# When history exceeds the limit, trim down to this fraction so the next steps only append.
+CONTEXT_TRIM_TARGET_RATIO = 0.65
 
 # FULL permission: confirm every run_terminal unless user allowed exact command this session.
 SHELL_CONFIRM_EVERY = os.environ.get("MAGENT_SHELL_CONFIRM_EVERY", "1").lower() not in ("0", "false", "no")

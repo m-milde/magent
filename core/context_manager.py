@@ -14,6 +14,7 @@ from config import (
     CONTEXT_STALE_TOOL_MAX_CHARS,
     CONTEXT_TOOL_CALL_ARG_MAX_CHARS,
     CONTEXT_TOOL_RESULT_MAX_CHARS,
+    CONTEXT_TRIM_TARGET_RATIO,
     CONTEXT_WARN_RATIO,
 )
 from core.llm_limits import effective_context_char_limit
@@ -312,14 +313,17 @@ def trim_context(
     messages = repair_orphan_tool_calls(messages)
     messages = sanitize_tool_history(messages)
     messages = [_repair_message_tool_args(m) if m.get("tool_calls") else m for m in messages]
-    messages = _shrink_stale_payloads(messages)
     before = estimate_message_chars(messages)
     if before <= limit:
         if before >= int(limit * CONTEXT_WARN_RATIO) and on_warn:
             on_warn(f"Context ~{before // 4}k tok (est.) — nearing limit ({limit // 4}k).")
         return messages
 
-    compressed = _shrink_tool_results(messages, limit)
+    # Rewriting earlier messages invalidates the server's prompt cache, so trim rarely:
+    # leave the history untouched while it fits, then cut well below the limit in one pass.
+    target = int(limit * CONTEXT_TRIM_TARGET_RATIO)
+    messages = _shrink_stale_payloads(messages)
+    compressed = _shrink_tool_results(messages, target)
     if estimate_message_chars(compressed) < before:
         messages = compressed
         trimmed_tools = True
@@ -327,8 +331,8 @@ def trim_context(
         trimmed_tools = False
 
     after_shrink = estimate_message_chars(messages)
-    if after_shrink > limit:
-        messages = _drop_oldest(messages, limit)
+    if after_shrink > target:
+        messages = _drop_oldest(messages, target)
         dropped = True
     else:
         dropped = False

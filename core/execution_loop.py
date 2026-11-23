@@ -58,6 +58,7 @@ from core.turn_gates import (
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
+from core.intent_signals import user_read_only_intent
 from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
     user_explore_read_intent,
@@ -455,18 +456,23 @@ class AgentSession:
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
-        tools = openai_tool_schemas(ask_only=self.ask_mode)
+        read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
+        tools = openai_tool_schemas(ask_only=read_only_turn)
         effective_perm = (
-            PermissionMode.READ_ONLY if self.ask_mode else self.permission
+            PermissionMode.READ_ONLY if read_only_turn else self.permission
         )
         ctx = ToolContext(
             workspace=self.workspace,
             permission=effective_perm,
             backups=self.backups,
-            ask_only=self.ask_mode,
+            ask_only=read_only_turn,
         )
         if self.ask_mode:
             ui.activity_note("Ask mode — read-only tools (use /act to edit)")
+        elif read_only_turn:
+            ui.activity_note(
+                "Read/explain request — no file edits this turn (ask for a change to edit)"
+            )
         final_text = ""
         auto_continues = 0
         syntax_gate_ct = SyntaxGateCounters()
@@ -785,7 +791,7 @@ class AgentSession:
                                             workspace=self.workspace,
                                             permission=PermissionMode.FULL,
                                             backups=self.backups,
-                                            ask_only=self.ask_mode,
+                                            ask_only=read_only_turn,
                                         )
                                         result = cap_tool_result(
                                             name, execute_tool(name, args, full_ctx)

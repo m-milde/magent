@@ -78,7 +78,8 @@ class ContextManagerTests(unittest.TestCase):
             {"role": "tool", "content": "ok3"},
             {"role": "user", "content": "latest"},
         ]
-        out = trim_context(messages, max_chars=500_000)
+        self.assertEqual(trim_context(messages, max_chars=500_000)[1], messages[1])
+        out = trim_context(messages, max_chars=35_000)
         old_args = out[1]["tool_calls"][0]["function"]["arguments"]
         new_args = out[5]["tool_calls"][0]["function"]["arguments"]
         self.assertLess(len(old_args), len(huge))
@@ -159,12 +160,30 @@ class ContextManagerTests(unittest.TestCase):
             {"role": "tool", "content": "ok3"},
             {"role": "user", "content": "latest"},
         ]
-        out = trim_context(messages, max_chars=500_000)
+        out = trim_context(messages, max_chars=20_000)
         shrunk = out[2]["content"]
         self.assertLess(len(shrunk), len(payload))
         parsed = json.loads(shrunk)
         self.assertEqual(parsed.get("path"), "index.html")
         self.assertTrue(all(ord(ch) >= 32 for ch in shrunk))
+
+    def test_trim_cuts_below_limit_so_next_steps_only_append(self) -> None:
+        messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"}]
+        for i in range(12):
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": f"c{i}", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+                    ],
+                }
+            )
+            messages.append({"role": "tool", "tool_call_id": f"c{i}", "content": "r" * 1000})
+        out = trim_context(messages, max_chars=10_000)
+        self.assertLessEqual(estimate_message_chars(out), 6_500)
+        grown = out + [{"role": "assistant", "content": "next step"}]
+        self.assertEqual(trim_context(grown, max_chars=10_000)[: len(out)], out)
 
     def test_tool_pair_removed_together_when_needed(self) -> None:
         messages = [
