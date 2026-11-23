@@ -17,6 +17,10 @@ from typing import Any
 import config
 from tools.project_verify import VerifyGateReport
 from tools.verification import audit_html_sources
+from tools.web_coherence import (
+    format_theme_background_unchanged_smoke_error,
+    theme_smoke_nudge_lines,
+)
 from tools.web_smoke_dom import audit_flex_orphan_siblings
 from tools.web_smoke_styles import audit_page_contrast
 from tools.web_smoke_vision import smoke_screenshot_dir
@@ -207,10 +211,7 @@ def _run_checks(
                     ], artifacts
                 bg_after = body.evaluate("el => getComputedStyle(el).backgroundColor")
                 if bg_after == bg_before:
-                    return [
-                        "Theme toggle: body.dark-mode set but background did not change — "
-                        "map dark-mode in CSS (e.g. body.dark-mode { background-color: ... })"
-                    ], artifacts
+                    return [format_theme_background_unchanged_smoke_error(workspace)], artifacts
                 if shot_dir is not None and capture_screenshots:
                     dark_name = _screenshot_filename(page_rel, "dark")
                     dark_path = shot_dir / dark_name
@@ -491,7 +492,11 @@ def format_smoke_user_choice_prompt(report: VerifyGateReport) -> str:
     return "\n".join(lines)
 
 
-def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
+def builtin_web_smoke_nudge_message(
+    report: VerifyGateReport,
+    *,
+    workspace: Path | None = None,
+) -> str:
     parts = [
         "Built-in browser smoke (mAgent Playwright) blocked finishing this turn.",
         "Fix the page or styles; user projects do not need their own Playwright/npm install.",
@@ -499,9 +504,17 @@ def builtin_web_smoke_nudge_message(report: VerifyGateReport) -> str:
         "do not rewrite the whole file.",
         "",
     ]
+    theme_failure = False
     for item in report.failures:
         parts.append(f"• {item.get('name', 'web smoke')}")
-        parts.append(f"  error: {item.get('error', '?')[:900]}")
+        err = str(item.get("error", "?"))
+        parts.append(f"  error: {err[:900]}")
+        parts.append("")
+        if "background did not change" in err.lower() or "computed background" in err.lower():
+            theme_failure = True
+    if theme_failure and workspace is not None:
+        parts.append("")
+        parts.extend(theme_smoke_nudge_lines(workspace))
         parts.append("")
     for rel in report.artifacts:
         parts.append(f"• Screenshot saved: {rel} — open in the workspace to compare.")

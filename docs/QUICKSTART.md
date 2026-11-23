@@ -23,6 +23,10 @@ E:\work\magent\run.bat
 2. Pass workspace: `run.bat` uses `MAGENT_START_DIR` or start from the project directory.
 3. **Auto project analyze** is off by default — use `/project analyze` when you want a memory refresh.
 
+## Qwen Coder without LM Studio
+
+Set `MAGENT_LLAMA_SERVER` (path to `llama-server.exe`) and `MAGENT_LLAMA_MODEL` (path to the `.gguf`) once. After that, `magent` starts the model by itself in the same window and stops it when you quit — no LM Studio needed. Step-by-step: [LLAMA_SERVER.md](LLAMA_SERVER.md).
+
 ## Keys (Textual UI)
 
 | Action | Key |

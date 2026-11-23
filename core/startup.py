@@ -9,8 +9,15 @@ import argparse
 import os
 from pathlib import Path
 
-from config import AUTO_ANALYZE_ON_START, AppConfig, LM_STUDIO_HOST, PermissionMode, ensure_dirs
-from core import lmstudio
+from config import (
+    AUTO_ANALYZE_ON_START,
+    AppConfig,
+    LM_STUDIO_HOST,
+    MODEL_SERVER_NAME,
+    PermissionMode,
+    ensure_dirs,
+)
+from core import llama_server, lmstudio
 from core.execution_loop import AgentSession
 from memory.global_memory import ensure_global_memory
 from memory.project_analyzer import memory_is_stale, run_project_analysis
@@ -78,12 +85,15 @@ def bootstrap(
 
     cli_read_only = bool(args.read_only)
     permission = PermissionMode.READ_ONLY if cli_read_only else PermissionMode.EDIT
+    server_err = llama_server.ensure_running(status_cb)
+    if server_err:
+        return None, None, None, None, False, server_err
     online = lmstudio.is_reachable()
     model_id = lmstudio.pick_model_id(args.model)
     if online and not model_id:
-        return None, None, None, None, online, "LM Studio is up but no chat models were found."
+        return None, None, None, None, online, f"{MODEL_SERVER_NAME} is up but no chat models were found."
     if not online:
-        return None, None, None, None, False, f"Cannot reach LM Studio at {LM_STUDIO_HOST}."
+        return None, None, None, None, False, f"Cannot reach {MODEL_SERVER_NAME} at {LM_STUDIO_HOST}."
 
     resumed_cli = bool(args.resume)
     session_record: SessionRecord | None = None

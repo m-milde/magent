@@ -108,7 +108,7 @@ class TextualAgentUI:
             if config.LLM_SHOW_STREAM_TOKENS and context_tokens_est
             else ""
         )
-        self._activity_line(f"Step {step}: calling LM Studio ({short}){ctx_note}")
+        self._activity_line(f"Step {step}: calling {config.MODEL_SERVER_NAME} ({short}){ctx_note}")
 
     def llm_live_preview(
         self,
@@ -144,6 +144,8 @@ class TextualAgentUI:
             return "Model reasoning (hidden until complete)…"
         if hint in ("waiting for first tokens…", "Composing response…"):
             return None
+        if hint.startswith("Reading prompt"):
+            return None
         return f"Model output: {hint}"
 
     def _wait_nudge_line(
@@ -157,7 +159,7 @@ class TextualAgentUI:
         tail = model_id.split("/")[-1] if model_id else "model"
         if elapsed_sec < 90:
             return (
-                f"LM Studio ({tail}) — {elapsed_sec}s on step {step}; "
+                f"{config.MODEL_SERVER_NAME} ({tail}) — {elapsed_sec}s on step {step}; "
                 "first token often slow with big context"
             )
         if elapsed_sec < 180:
@@ -214,8 +216,10 @@ class TextualAgentUI:
                 parts.append(f"{approx}{spd:.1f} tok/s")
             if p.first_token_sec is not None:
                 parts.append(f"TTFT {p.first_token_sec:.1f}s")
+            if p.prompt_per_sec is not None:
+                parts.append(f"prompt {p.prompt_per_sec:.0f} tok/s")
             if parts:
-                self._activity_line("LM Studio — " + " · ".join(parts))
+                self._activity_line(f"{config.MODEL_SERVER_NAME} — " + " · ".join(parts))
         if self._last_live_hint:
             self._activity_line(f"Model done — last: {self._last_live_hint}")
         else:

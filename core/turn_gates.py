@@ -404,7 +404,7 @@ def run_web_smoke_gate(
             counters.retries += 1
             return GateStepResult(
                 "retry",
-                nudge=builtin_web_smoke_nudge_message(web_smoke),
+                nudge=builtin_web_smoke_nudge_message(web_smoke, workspace=workspace),
                 status_line="Web smoke — asking model to fix reported issues…",
                 activity_line=(
                     f"Web smoke retry {counters.retries}/{WEB_SMOKE_GATE_MAX_RETRIES}"

@@ -19,6 +19,8 @@ Fully local coding agent: **LM Studio → tools → your project files**. No clo
 2. Python 3.11+
 3. A chat model with **tool / function calling** (Qwen Coder, Gemma with tools, etc.)
 
+**Qwen Coder without LM Studio:** mAgent can start a llama.cpp `llama-server` itself (one terminal, better tool calling for Qwen Coder models) — see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md).
+
 **Setup guide (HTML):** open [`SETUP_GUIDE.html`](SETUP_GUIDE.html) in a browser, or `OPEN_SETUP_GUIDE.bat` on Windows.
 
 ## Quick start
@@ -134,7 +136,7 @@ Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be runn
 | `CONTEXT_LIMIT_TOKENS` | `None` | Optional fixed token cap (overrides LM Studio sizing) |
 | `SYSTEM_PROMPT_WEB_RULES` | `True` | Extra HTML/smoke rules only if workspace has `index.html` |
 
-**Environment (optional):** `MAGENT_LM_STUDIO_HOST`, `MAGENT_LM_STUDIO_API_KEY`, `MAGENT_CONTEXT_LIMIT_CHARS`, `MAGENT_CONTEXT_LIMIT_TOKENS`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
+**Environment (optional):** `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL` (auto-start llama-server, see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md)), `MAGENT_LLAMA_ARGS`, `MAGENT_LM_STUDIO_HOST`, `MAGENT_LM_STUDIO_API_KEY`, `MAGENT_CONTEXT_LIMIT_CHARS`, `MAGENT_CONTEXT_LIMIT_TOKENS`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
 
 **Tools:** `read_file` accepts `start_line`, `end_line`, `line_numbers` for large files.
 

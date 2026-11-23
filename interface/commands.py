@@ -45,6 +45,7 @@ _PASSIVE_SLASH: frozenset[str] = frozenset(
         "/status",
         "/settings",
         "/diff",
+        "/serverlog",
     }
 )
 
@@ -264,6 +265,22 @@ def handle_slash_command(
         else:
             err = report.failures[0].get("error", "failed") if report.failures else "failed"
             ui.error(err)
+        return CommandResult(True)
+
+    if cmd == "/serverlog":
+        from core import llama_server
+
+        count = int(args[0]) if args and args[0].isdigit() else 30
+        tail = llama_server.log_tail(count)
+        if not tail:
+            ui.status(
+                f"No llama-server log at {llama_server.LOG_PATH} "
+                "(only written when mAgent starts llama-server itself)."
+            )
+            return CommandResult(True)
+        ui.status(f"llama-server log — last {count} lines ({llama_server.LOG_PATH}):")
+        for line in tail.splitlines():
+            ui.status(f"  {line}")
         return CommandResult(True)
 
     if cmd == "/doctor":

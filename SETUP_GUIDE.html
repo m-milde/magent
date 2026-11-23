@@ -955,6 +955,14 @@
       </div>
 
       <div class="toc-group">
+        <div class="toc-group-label">Coder model without LM Studio</div>
+        <a href="#llama-coder">Qwen Coder + llama-server</a>
+        <a href="#llama-setup" class="toc-indent">One-time setup</a>
+        <a href="#llama-daily" class="toc-indent">Every day</a>
+        <a href="#llama-help" class="toc-indent">If something goes wrong</a>
+      </div>
+
+      <div class="toc-group">
         <div class="toc-group-label">Daily use</div>
         <a href="#daily">Every day</a>
         <a href="#ui-modes">UI modes</a>
@@ -1092,10 +1100,92 @@ pip install -r requirements.txt</pre></div>
     <p>Per-edit file backups live in <code>your-clone/magent\backups\</code> (hashed by workspace). Use <code>/history</code>, <code>/diff path</code>, <code>/rollback path</code>.</p>
   </section>
 
+  <h2 class="section-title" id="llama-coder">Qwen Coder without LM Studio (one window)</h2>
+  <div class="card">
+    <p>This is a second way to run mAgent. Instead of LM Studio, mAgent starts the model itself with a small program called <b>llama-server</b> (part of llama.cpp). You open <b>one</b> terminal, type <code>magent</code>, and that is it.</p>
+    <p><b>Why?</b> Qwen <b>Coder</b> models write their tool calls in a format LM Studio often does not understand, so mAgent cannot edit files with them. llama-server understands that format.</p>
+    <p><b>LM Studio is still useful</b> — but only to <b>download</b> the model file. It does not need to run while you work.</p>
+    <div class="note"><b>You need:</b> at least <b>24 GB RAM</b> (32 GB better) for Qwen3-Coder-30B, and about 18 GB of free disk space. With 16 GB RAM, use a smaller model such as Qwen2.5-Coder-7B.</div>
+  </div>
+
+  <section class="card" id="llama-setup">
+    <h2 class="card-title">One-time setup</h2>
+
+    <h3>Step 1 — Download llama.cpp</h3>
+    <ol>
+      <li>Open <a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noopener">llama.cpp releases ↗</a> and click the newest release.</li>
+      <li>Under <b>Assets</b>, download <b>both</b> files: <code>llama-…-bin-win-cuda-12.4-x64.zip</code> and <code>cudart-llama-bin-win-cuda-12.4-x64.zip</code>. No NVIDIA card? Take <code>llama-…-bin-win-vulkan-x64.zip</code> instead.</li>
+      <li>Unzip <b>both</b> into the <b>same</b> folder, for example <code>E:\llama</code>.</li>
+      <li>Check that it works and sees your graphics card:</li>
+    </ol>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>E:\llama\llama-server.exe --version
+E:\llama\llama-server.exe --list-devices</pre></div>
+    <div class="warn">The device list should show <code>CUDA0</code> with your card's name. <code>(none)</code> means you have the CPU-only files — the model then never uses the graphics card. Older cards (GTX 10xx such as 1050 Ti) need the <b>cuda-12.x</b> zips, not cuda-13.</div>
+
+    <h3>Step 2 — Download the model in LM Studio</h3>
+    <ol>
+      <li>In LM Studio, search for <b>Qwen3-Coder-30B-A3B-Instruct-GGUF</b>.</li>
+      <li>Pick the one from <b>unsloth</b> and download <b>Q4_K_S</b> (or <b>Q4_K_M</b>).</li>
+      <li>When it is finished, <b>close LM Studio</b> so it does not use memory the model needs.</li>
+    </ol>
+    <div class="warn">Do not delete the model in LM Studio later — mAgent reads the same file.</div>
+
+    <h3>Step 3 — Find where the model file is</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>Get-ChildItem -Recurse -Filter "*Coder*.gguf" "$env:USERPROFILE\.lmstudio\models" | Select-Object FullName</pre></div>
+    <p>It prints the full path, usually like <code>C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder-30B-A3B-Instruct-GGUF\Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf</code>. Nothing printed? Open LM Studio → <b>My Models</b> to see its folder.</p>
+
+    <h3>Step 4 — Tell mAgent where the two files are</h3>
+    <p>Replace the paths with <b>your</b> paths from Step 1 and Step 3:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>setx MAGENT_LLAMA_SERVER "E:\llama\llama-server.exe"
+setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder-30B-A3B-Instruct-GGUF\Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf"</pre></div>
+    <div class="tip">Then <b>close every PowerShell window</b> and open a new one. Windows only gives new windows the new settings.</div>
+  </section>
+
+  <section class="card" id="llama-daily">
+    <h2 class="card-title">Every day</h2>
+    <ol>
+      <li>Open <b>one</b> PowerShell window in your project folder.</li>
+      <li>Type <code>magent</code> (or <code>E:\work\magent\run.bat -w "E:\path\to\project"</code>).</li>
+      <li>Wait a few seconds for <i>Starting llama-server … Loading the model … Model ready.</i></li>
+      <li>The sidebar says <b>Connection: llama-server online</b> and the model name contains <b>qwen3-coder</b>.</li>
+      <li>While the model works, the status bar shows <b>Reading prompt 45%</b> (it is reading your task), then <b>tokens out · tok/s</b> (it is writing). When it finishes, a line shows the exact speeds. Type <code>/serverlog</code> to see the server's own log, even while it is busy.</li>
+      <li>Quit with <b>Ctrl+Shift+Q</b> or <code>/exit</code>. The model stops too and memory is free again. Closing the window with <b>X</b> also stops it.</li>
+    </ol>
+    <p>No LM Studio, no second window.</p>
+  </section>
+
+  <section class="card" id="llama-help">
+    <h2 class="card-title">If something goes wrong</h2>
+    <div class="table-wrap"><table>
+      <tr><th>What you see</th><th>What to do</th></tr>
+      <tr><td><code>llama-server not found</code></td><td>The path in Step 4 is wrong. Run Step 4 again with the correct path.</td></tr>
+      <tr><td><code>Model file not found</code></td><td>Wrong model path, or the model was deleted in LM Studio. Redo Step 3 and 4.</td></tr>
+      <tr><td><code>llama-server stopped while loading</code></td><td>mAgent shows the last log lines. "out of memory" = the model does not fit. Close other programs or lower <code>-c</code> (below).</td></tr>
+      <tr><td>Still uses the old LM Studio model</td><td>You did not open a <b>new</b> window after Step 4.</td></tr>
+      <tr><td>Want the full server log</td><td><code>E:\work\magent\.local-agent\llama-server.log</code></td></tr>
+    </table></div>
+
+    <h3>Make it faster or use less memory</h3>
+    <p>Default llama-server settings used by mAgent:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>--jinja --load-mode none -c 16384 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05</pre></div>
+    <p>To change them, set <code>MAGENT_LLAMA_ARGS</code> with the <b>whole</b> line (always keep <code>--jinja</code> and <code>--load-mode none</code>), then open a new window:</p>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 8192 -ngl 99 --n-cpu-moe 44 --top-p 0.8 --top-k 20 --repeat-penalty 1.05"</pre></div>
+    <ul>
+      <li><b><code>--load-mode none</code></b> — loads the model into memory once. Without it, this model can fill the RAM <b>twice</b> and Windows swaps to disk, which makes everything very slow.</li>
+      <li><b><code>-c</code></b> — how much text the model remembers at once. Lower = less memory.</li>
+      <li><b><code>--n-cpu-moe</code></b> — how much of the model stays in normal RAM. Lower = more on the graphics card = faster, but too low gives "out of memory". On a 4 GB card try 44, then 40.</li>
+    </ul>
+
+    <h3>Go back to LM Studio</h3>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>[Environment]::SetEnvironmentVariable("MAGENT_LLAMA_SERVER", $null, "User")
+[Environment]::SetEnvironmentVariable("MAGENT_LLAMA_MODEL", $null, "User")</pre></div>
+    <p class="muted">Open a new window afterwards. Full details: <code>docs/LLAMA_SERVER.md</code>.</p>
+  </section>
+
   <h2 class="section-title" id="daily">Every day</h2>
   <div class="card">
     <ol>
-      <li>Start <b>LM Studio</b> → enable local server.</li>
+      <li>Start <b>LM Studio</b> → enable local server. (Using the <a href="#llama-coder">Qwen Coder + llama-server</a> setup? Skip this — mAgent starts the model itself.)</li>
       <li>Open PowerShell → <code>cd "your-clone/magent"</code> → <code>.\run.bat -w "your project"</code></li>
       <li>Describe tasks in natural language or use slash commands (see below).</li>
       <li>Use <code>/permissions</code> to cycle modes before asking for shell commands.</li>

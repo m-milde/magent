@@ -5,9 +5,12 @@ import unittest
 from core.llm_stream_stats import (
     SessionTokenTotals,
     StreamProgress,
+    apply_prompt_progress,
+    apply_server_timings,
     apply_usage,
     format_token_count,
     progress_status_suffix,
+    prompt_progress_hint,
 )
 
 
@@ -44,6 +47,25 @@ class LlmStreamStatsTests(unittest.TestCase):
         apply_usage(p, U())
         self.assertEqual(p.prompt_tokens, 1000)
         self.assertEqual(p.completion_tokens, 50)
+
+    def test_llama_prompt_progress_hint(self) -> None:
+        p = StreamProgress()
+        self.assertTrue(
+            apply_prompt_progress(p, {"total": 6900, "cache": 0, "processed": 3105, "time_ms": 9000})
+        )
+        self.assertEqual(prompt_progress_hint(p), "Reading prompt 45% (3.1k/6.9k tok)")
+        self.assertFalse(apply_prompt_progress(StreamProgress(), None))
+
+    def test_llama_timings_win_over_elapsed_speed(self) -> None:
+        p = StreamProgress(elapsed_sec=30.0)
+        apply_server_timings(
+            p,
+            {"prompt_n": 909, "prompt_per_second": 31.5, "predicted_n": 6, "predicted_per_second": 2.45},
+        )
+        apply_usage(p, {"prompt_tokens": 909, "completion_tokens": 6, "total_tokens": 915})
+        self.assertAlmostEqual(p.tokens_per_sec or 0, 2.45)
+        self.assertAlmostEqual(p.prompt_per_sec or 0, 31.5)
+        self.assertEqual(p.completion_tokens, 6)
 
 
 if __name__ == "__main__":

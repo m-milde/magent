@@ -59,9 +59,10 @@ def list_llms() -> list[LlmInfo]:
             if m.get("type") != "embeddings"
         ]
     except Exception:
+        # OpenAI-compatible servers (llama-server, vLLM) only list models they serve.
         data = _get(f"{LM_STUDIO_HOST}/v1/models", timeout=3)["data"]
         return [
-            LlmInfo(id=m["id"], loaded=False, kind="llm", capabilities=())
+            LlmInfo(id=m["id"], loaded=True, kind="llm", capabilities=())
             for m in data
             if "embed" not in m["id"].lower()
         ]
@@ -80,7 +81,7 @@ def model_context_tokens(model_id: str) -> int | None:
     try:
         data = _get(f"{LM_STUDIO_HOST}/api/v0/models", timeout=3).get("data") or []
     except Exception:
-        return None
+        return _llama_server_context_tokens()
     for m in data:
         if m.get("id") != model_id:
             continue
@@ -99,6 +100,14 @@ def model_context_tokens(model_id: str) -> int | None:
                 except (TypeError, ValueError):
                     continue
     return None
+
+
+def _llama_server_context_tokens() -> int | None:
+    try:
+        props = _get(f"{LM_STUDIO_HOST}/props", timeout=3)
+        return int(props["default_generation_settings"]["n_ctx"])
+    except Exception:
+        return None
 
 
 def default_llm(llms: list[LlmInfo]) -> LlmInfo | None:
@@ -183,6 +192,12 @@ def reconcile_model_choice(session_model_id: str) -> tuple[str, str | None]:
 
     known = {m.id for m in llms}
     if session_model_id not in known:
+        loaded = [m.id for m in llms if m.loaded]
+        if len(loaded) == 1:
+            return loaded[0], (
+                f"Agent model '{session_model_id}' is not on the server — "
+                f"switching to {loaded[0]}."
+            )
         return session_model_id, (
             f"Agent model '{session_model_id}' is not in LM Studio. "
             "Use `/model` to pick an installed model."

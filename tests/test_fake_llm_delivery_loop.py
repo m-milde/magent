@@ -22,6 +22,7 @@ class FakeLlmDeliveryLoopTests(unittest.TestCase):
     @patch.object(config, "TYPECHECK_GATE_ENABLED", False)
     @patch.object(config, "EDIT_PREVIEW_ENABLED", False)
     @patch("core.execution_loop.complete_chat")
+    @patch("core.execution_loop.lmstudio.llm_detail", return_value=None)
     @patch("core.execution_loop.lmstudio.ensure_model_loaded")
     @patch(
         "core.execution_loop.lmstudio.reconcile_model_choice",
@@ -33,6 +34,7 @@ class FakeLlmDeliveryLoopTests(unittest.TestCase):
         _client,
         _reconcile,
         _ensure,
+        _detail,
         mock_chat,
     ) -> None:
         scripted = [

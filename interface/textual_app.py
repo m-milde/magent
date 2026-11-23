@@ -683,7 +683,7 @@ class MAgentApp(App[None]):
         sid = self.session.session_record.id if self.session.session_record else "—"
         lm = f"[{SUCCESS}]online[/]" if self.lm_online else f"[{ERROR}]offline[/]"
         body = (
-            f"[bold]Connection[/]\nLM Studio {lm}\n\n"
+            f"[bold]Connection[/]\n{config.MODEL_SERVER_NAME} {lm}\n\n"
             f"[bold]Model[/]\n{self.model_id}\n\n"
             f"[bold]Workspace[/]\n{self.workspace}\n\n"
             f"[bold]Permission[/]\n{mode_label(self.permission)}\n\n"

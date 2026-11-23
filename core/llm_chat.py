@@ -18,6 +18,7 @@ from openai.types.chat.chat_completion_message_tool_call import (
 )
 
 from config import (
+    LLAMA_SERVER_ENABLED,
     LLM_STREAM_INCLUDE_USAGE,
     LLM_TEMPERATURE,
     WRITE_FILE_STREAM_WARN_CHARS,
@@ -29,8 +30,11 @@ from core.model_profiles import profile_temperature
 from core.context_manager import estimate_message_chars
 from core.llm_stream_stats import (
     StreamProgress,
+    apply_prompt_progress,
+    apply_server_timings,
     apply_usage,
     chars_to_token_estimate,
+    prompt_progress_hint,
 )
 from core.text_sanitize import inside_think_block, strip_think_blocks
 
@@ -161,6 +165,8 @@ def complete_chat(
     kwargs["stream"] = True
     if LLM_STREAM_INCLUDE_USAGE:
         kwargs["stream_options"] = {"include_usage": True}
+    if LLAMA_SERVER_ENABLED:
+        kwargs["extra_body"] = {"return_progress": True}
     try:
         stream_resp = call_with_llm_retries(_create_once)
     except Exception as e:
@@ -199,6 +205,12 @@ def complete_chat(
                 break
             progress.elapsed_sec = time.monotonic() - stream_started
             apply_usage(progress, getattr(chunk, "usage", None))
+            extra = getattr(chunk, "model_extra", None) or {}
+            apply_server_timings(progress, extra.get("timings"))
+            if apply_prompt_progress(progress, extra.get("prompt_progress")) and on_live:
+                hint = prompt_progress_hint(progress)
+                if hint:
+                    _emit(hint)
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -259,7 +271,7 @@ def complete_chat(
     progress.elapsed_sec = time.monotonic() - stream_started
     if progress.completion_tokens is None and progress.output_chars:
         progress.completion_est = chars_to_token_estimate(progress.output_chars)
-    if progress.completion_tokens and progress.elapsed_sec > 0:
+    if progress.completion_tokens and progress.elapsed_sec > 0 and not progress.server_timings:
         progress.tokens_per_sec = progress.completion_tokens / progress.elapsed_sec
     if on_live:
         hint = live_preview_text(content_buf) or (

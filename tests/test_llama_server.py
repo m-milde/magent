@@ -1,0 +1,92 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import config
+from core import llama_server
+
+
+class LlamaServerStartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.exe = root / "llama-server.exe"
+        self.model = root / "Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf"
+        self.exe.write_bytes(b"")
+        self.model.write_bytes(b"")
+        self.patches = [
+            patch.object(config, "LLAMA_SERVER_ENABLED", True),
+            patch.object(config, "LLAMA_SERVER_EXE", str(self.exe)),
+            patch.object(config, "LLAMA_MODEL_PATH", str(self.model)),
+            patch.object(config, "LLAMA_SERVER_ARGS", "--jinja -c 8192"),
+            patch.object(config, "LLAMA_START_TIMEOUT_SEC", 5),
+            patch.object(config, "LM_STUDIO_HOST", "http://127.0.0.1:8080"),
+            patch.object(config, "AGENT_STATE_DIR", root),
+            patch.object(llama_server, "LOG_PATH", root / "llama-server.log"),
+            patch.object(llama_server, "_kill_with_parent"),
+            patch.object(llama_server.atexit, "register"),
+            patch.object(llama_server.time, "sleep"),
+        ]
+        for p in self.patches:
+            p.start()
+        llama_server._proc = None
+
+    def tearDown(self) -> None:
+        for p in reversed(self.patches):
+            p.stop()
+        llama_server._proc = None
+        self.tmp.cleanup()
+
+    def test_disabled_does_nothing(self) -> None:
+        with patch.object(config, "LLAMA_SERVER_ENABLED", False), patch(
+            "subprocess.Popen"
+        ) as popen:
+            self.assertIsNone(llama_server.ensure_running(lambda _m: None))
+        popen.assert_not_called()
+
+    def test_already_running_is_reused(self) -> None:
+        with patch.object(llama_server, "_health_status", return_value=200), patch(
+            "subprocess.Popen"
+        ) as popen:
+            self.assertIsNone(llama_server.ensure_running(lambda _m: None))
+        popen.assert_not_called()
+
+    def test_missing_model_reports_error(self) -> None:
+        self.model.unlink()
+        with patch.object(llama_server, "_health_status", return_value=None):
+            err = llama_server.ensure_running(lambda _m: None)
+        self.assertIn("MAGENT_LLAMA_MODEL", err or "")
+
+    def test_starts_server_and_waits_until_ready(self) -> None:
+        proc = MagicMock()
+        proc.poll.return_value = None
+        health = iter([None, None, 503, 200])
+        with patch.object(llama_server, "_health_status", side_effect=lambda: next(health)), patch(
+            "subprocess.Popen", return_value=proc
+        ) as popen:
+            self.assertIsNone(llama_server.ensure_running(lambda _m: None))
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[0], str(self.exe))
+        self.assertIn(str(self.model), cmd)
+        self.assertEqual(cmd[cmd.index("--alias") + 1], "qwen3-coder-30b-a3b-instruct-q4_k_s")
+        self.assertEqual(cmd[cmd.index("--port") + 1], "8080")
+        self.assertIn("--jinja", cmd)
+
+    def test_server_crash_returns_log_tail(self) -> None:
+        proc = MagicMock()
+        proc.poll.return_value = 1
+
+        def fake_popen(cmd, stdout, **_kw):
+            stdout.write("error: out of memory\n")
+            return proc
+
+        with patch.object(llama_server, "_health_status", return_value=None), patch(
+            "subprocess.Popen", side_effect=fake_popen
+        ):
+            err = llama_server.ensure_running(lambda _m: None)
+        self.assertIn("out of memory", err or "")
+
+
+if __name__ == "__main__":
+    unittest.main()

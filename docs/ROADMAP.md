@@ -33,7 +33,9 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **Tier 2 leftovers** | `MAGENT_SMOKE_DEV_SERVER`, FakeLLM harness, UI protocol tests |
 | **Tier 3 hygiene (partial)** | Windows CI, pinned `pyproject` extras, rotating audit logs, archive suggestions, `.env` read block |
 | **Tier 3 batch 2** | `/undo`, project memory touched paths, offline npx, QUICKSTART.md, textual runtime config |
+| **llama-server auto-start** | `core/llama_server.py` — `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL`; one terminal, Qwen Coder tool calls — see [LLAMA_SERVER.md](LLAMA_SERVER.md) |
 | **i18n gate intents** | `core/intent_signals.py` — paths, HTML/DOM snippets, multilingual edit/page/fix cues |
+| **Theme CSS diagnostics** | Duplicate `body.dark-mode`, inverted CSS vars; smoke error + retry nudge with `read_file` plan |
 
 ## Next (planned)
 

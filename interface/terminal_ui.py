@@ -19,7 +19,7 @@ from rich.style import Style
 from rich.text import Text
 from rich.theme import Theme
 
-from config import PermissionMode
+from config import MODEL_SERVER_NAME, PermissionMode
 from core import lmstudio
 from core.terminal_env import is_modern_terminal
 from security.package_install import PackageInstallRequest, format_package_install_prompt
@@ -147,7 +147,7 @@ class AgentUI:
         self, step: int, model_id: str, *, context_tokens_est: int = 0
     ) -> None:
         extra = f" · ctx ~{context_tokens_est // 1000}k tok" if context_tokens_est else ""
-        self.status(f"LM Studio thinking (step {step}) — {model_id}{extra}")
+        self.status(f"{MODEL_SERVER_NAME} thinking (step {step}) — {model_id}{extra}")
 
     def llm_wait_tick(self, elapsed_sec: int, step: int, model_id: str) -> None:
         self.status(f"Still thinking… {elapsed_sec}s (step {step}, {model_id})")
@@ -426,6 +426,7 @@ class AgentUI:
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
 | `/doctor` | Health: LM Studio, workspace, verify.yaml, toolchain |
+| `/serverlog [N]` | Last N lines of the llama-server log (default 30) |
 | `/smoke` | Built-in headless browser smoke (mAgent Playwright; not npm) |
 | `/verify` | List project hooks; `/verify run` runs them (FULL) |
 | `/status` | LM Studio, session, syntax toolchain (Node/tsc/esbuild) |

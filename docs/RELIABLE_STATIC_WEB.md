@@ -79,6 +79,7 @@ cd E:\work\magent
 | Gate | What it checks |
 |------|----------------|
 | **Read-before-edit** | `read_file` on a path before `edit_file`/`write_file` (existing files) |
+| **Theme CSS lint** | Duplicate `body.dark-mode` blocks, light `--color-bg` tokens (`tools/web_coherence.py`) |
 | **Syntax** | HTML/CSS/JS structure heuristics + validators |
 | **Delivery** | User-named files touched; `index.html` for markup tasks; file **hash** changed (no no-op “success”) |
 | **Web smoke** | HTML source lint, flex/grid orphan DOM, load/JS, theme toggle, contrast |

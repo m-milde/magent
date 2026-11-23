@@ -35,6 +35,16 @@ class StreamProgress:
     elapsed_sec: float = 0.0
     tokens_per_sec: float | None = None
     first_token_sec: float | None = None
+    # llama-server only: prompt reading progress and exact speeds from `timings`.
+    prompt_total: int | None = None
+    prompt_processed: int | None = None
+    prompt_per_sec: float | None = None
+    server_timings: bool = False
+
+    def prompt_percent(self) -> int | None:
+        if not self.prompt_total or self.prompt_processed is None:
+            return None
+        return min(100, int(100 * self.prompt_processed / self.prompt_total))
 
     def completion_display(self) -> int:
         if self.completion_tokens is not None:
@@ -71,8 +81,48 @@ def apply_usage(progress: StreamProgress, usage: Any) -> None:
         progress.completion_tokens = fields["completion_tokens"]
     if "total_tokens" in fields:
         progress.total_tokens = fields["total_tokens"]
-    if progress.completion_tokens and progress.elapsed_sec > 0:
+    if progress.completion_tokens and progress.elapsed_sec > 0 and not progress.server_timings:
         progress.tokens_per_sec = progress.completion_tokens / progress.elapsed_sec
+
+
+def apply_prompt_progress(progress: StreamProgress, data: Any) -> bool:
+    """llama-server `prompt_progress` chunk ({total, cache, processed, time_ms})."""
+    if not isinstance(data, dict):
+        return False
+    total, processed = data.get("total"), data.get("processed")
+    if not isinstance(total, int) or not isinstance(processed, int) or total <= 0:
+        return False
+    progress.prompt_total = total
+    progress.prompt_processed = processed
+    progress.prompt_tokens = total
+    return True
+
+
+def apply_server_timings(progress: StreamProgress, data: Any) -> None:
+    """llama-server `timings` (exact prompt / generation speeds, excluding wait time)."""
+    if not isinstance(data, dict):
+        return
+    pps = data.get("prompt_per_second")
+    gps = data.get("predicted_per_second")
+    if isinstance(pps, (int, float)) and pps > 0:
+        progress.prompt_per_sec = float(pps)
+    if isinstance(gps, (int, float)) and gps > 0:
+        progress.tokens_per_sec = float(gps)
+        progress.server_timings = True
+    predicted = data.get("predicted_n")
+    if isinstance(predicted, int) and predicted > 0:
+        progress.completion_tokens = predicted
+
+
+def prompt_progress_hint(progress: StreamProgress) -> str | None:
+    pct = progress.prompt_percent()
+    if pct is None:
+        return None
+    return (
+        f"Reading prompt {pct}% "
+        f"({format_token_count(progress.prompt_processed or 0)}/"
+        f"{format_token_count(progress.prompt_total or 0)} tok)"
+    )
 
 
 @dataclass

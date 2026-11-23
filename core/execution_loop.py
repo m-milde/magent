@@ -1077,6 +1077,13 @@ class AgentSession:
                         ask_mode=self.ask_mode,
                     )
                 ):
+                    extra = ""
+                    if successful_edits > 0:
+                        extra = (
+                            f" This turn changed {successful_edits} file(s) on disk"
+                            f" ({', '.join(sorted(touched_paths)[:6])}). "
+                            "Use /undo to roll back, or resend a short fix-only prompt. "
+                        )
                     self.persist(last_user_preview=user_text)
                     return AgentRunResult(
                         False,
@@ -1085,6 +1092,7 @@ class AgentSession:
                         error=(
                             "Model stopped with an empty reply before finishing the task. "
                             "Resend your instruction, try /clear if context is huge, or switch model."
+                            + extra
                         ),
                     )
 

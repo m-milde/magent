@@ -15,7 +15,22 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 AGENT_STATE_DIR = APP_DIR / ".local-agent"
 
-LM_STUDIO_HOST = os.environ.get("MAGENT_LM_STUDIO_HOST", "http://127.0.0.1:1234").rstrip("/")
+# Optional llama.cpp server that mAgent starts itself (one terminal, no LM Studio).
+LLAMA_SERVER_EXE = os.environ.get("MAGENT_LLAMA_SERVER", "").strip().strip('"')
+LLAMA_MODEL_PATH = os.environ.get("MAGENT_LLAMA_MODEL", "").strip().strip('"')
+LLAMA_SERVER_ARGS = os.environ.get(
+    "MAGENT_LLAMA_ARGS",
+    # --load-mode none: with mmap + CPU-offloaded experts the weights end up in RAM twice.
+    "--jinja --load-mode none -c 16384 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05",
+)
+LLAMA_START_TIMEOUT_SEC = int(os.environ.get("MAGENT_LLAMA_START_TIMEOUT_SEC", "300"))
+LLAMA_SERVER_ENABLED = bool(LLAMA_SERVER_EXE and LLAMA_MODEL_PATH)
+MODEL_SERVER_NAME = "llama-server" if LLAMA_SERVER_ENABLED else "LM Studio"
+
+LM_STUDIO_HOST = os.environ.get(
+    "MAGENT_LM_STUDIO_HOST",
+    "http://127.0.0.1:8080" if LLAMA_SERVER_ENABLED else "http://127.0.0.1:1234",
+).rstrip("/")
 LM_STUDIO_BASE_URL = f"{LM_STUDIO_HOST}/v1"
 LM_STUDIO_API_KEY = os.environ.get("MAGENT_LM_STUDIO_API_KEY", "local-agent")
 

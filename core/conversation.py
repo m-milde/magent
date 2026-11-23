@@ -49,7 +49,7 @@ WEB_PROJECT_RULES = """
 - Theme toggle: if JS adds a class to body, CSS must define that class with real variable/color overrides.
 - Browser smoke: call run_web_smoke (mAgent venv Playwright). Never npm install playwright in the user project.
 - After HTML/CSS/JS edits, browser smoke may run at turn end; if it finds issues, mAgent asks Allow/Deny before any extra fix pass.
-- Theme toggle bugs: smoke fails if body.dark-mode has no matching CSS — fix css/styles.css, then run_web_smoke again.
+- Theme toggle bugs: smoke fails if body.dark-mode is set but computed background unchanged — read_file linked CSS, merge duplicate body.dark-mode blocks, set explicit dark --color-bg/background-color; read_file before re-editing JS/CSS this turn; then run_web_smoke.
 """
 
 
