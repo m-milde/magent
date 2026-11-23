@@ -5,7 +5,13 @@
 
 from __future__ import annotations
 
-from config import CONTEXT_LIMIT_CHARS, CONTEXT_LIMIT_TOKENS, CONTEXT_RESERVE_TOKENS, LLM_MAX_TOKENS
+from config import (
+    CONTEXT_LIMIT_CHARS,
+    CONTEXT_LIMIT_TOKENS,
+    CONTEXT_RESERVE_TOKENS,
+    LLM_MAX_TOKENS,
+    PROMPT_BUDGET_TOKENS,
+)
 
 
 def _tokens_to_chars(tokens: int) -> int:
@@ -21,12 +27,12 @@ def loaded_context_tokens(model_id: str | None) -> int | None:
 
 
 def effective_llm_max_tokens(model_id: str | None) -> int:
-    """Cap completion tokens for small LM Studio context windows (4 GB GPUs)."""
+    """Cap completion tokens — agent steps rarely need a huge max_tokens."""
     ctx = loaded_context_tokens(model_id)
     if not ctx:
         return LLM_MAX_TOKENS
-    # Leave room for prompt + tools; do not consume the whole window.
-    cap = max(512, min(LLM_MAX_TOKENS, ctx // 4))
+    # Leave most of n_ctx for prompt + tool history on 16k local servers.
+    cap = max(512, min(LLM_MAX_TOKENS, ctx // 8))
     return cap
 
 
@@ -34,6 +40,8 @@ def effective_context_char_limit(model_id: str | None = None) -> int:
     """Best-effort char cap from config + loaded model context."""
     if CONTEXT_LIMIT_TOKENS:
         return _tokens_to_chars(CONTEXT_LIMIT_TOKENS)
+    if PROMPT_BUDGET_TOKENS:
+        return _tokens_to_chars(PROMPT_BUDGET_TOKENS)
     ctx = loaded_context_tokens(model_id)
     if ctx and ctx >= 2048:
         max_out = effective_llm_max_tokens(model_id)

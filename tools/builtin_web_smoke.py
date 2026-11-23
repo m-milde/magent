@@ -510,7 +510,12 @@ def builtin_web_smoke_nudge_message(
         err = str(item.get("error", "?"))
         parts.append(f"  error: {err[:900]}")
         parts.append("")
-        if "background did not change" in err.lower() or "computed background" in err.lower():
+        low = err.lower()
+        if (
+            "background did not change" in low
+            or "computed background" in low
+            or ("contrast (light)" in low and "theme toggle" in low)
+        ):
             theme_failure = True
     if theme_failure and workspace is not None:
         parts.append("")

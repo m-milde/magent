@@ -45,7 +45,14 @@ CONTEXT_TOOL_RESULT_MAX_CHARS = 6000
 # Older tool results / tool-call arguments (full-file edit_file dumps) shrink first.
 CONTEXT_STALE_TOOL_MAX_CHARS = 1800
 CONTEXT_TOOL_CALL_ARG_MAX_CHARS = 1200
-CONTEXT_RESERVE_TOKENS = 4096  # headroom for reply + tools when sizing from LM Studio ctx
+# Headroom for tool schemas + server overhead when sizing chat from loaded n_ctx.
+CONTEXT_RESERVE_TOKENS = int(os.environ.get("MAGENT_CONTEXT_RESERVE_TOKENS", "2560"))
+# Optional cap on chat history only (overrides auto math from llama/LM Studio n_ctx).
+PROMPT_BUDGET_TOKENS: int | None = (
+    int(os.environ["MAGENT_PROMPT_BUDGET_TOKENS"])
+    if os.environ.get("MAGENT_PROMPT_BUDGET_TOKENS")
+    else None
+)
 CONTEXT_WARN_RATIO = 0.85
 # When history exceeds the limit, trim down to this fraction so the next steps only append.
 CONTEXT_TRIM_TARGET_RATIO = 0.65
@@ -61,7 +68,7 @@ LLM_TIMEOUT_SEC = int(os.environ.get("MAGENT_LLM_TIMEOUT_SEC", "900"))
 TOOL_READ_FILE_MAX_CHARS = int(os.environ.get("MAGENT_READ_FILE_MAX_CHARS", "4000"))
 # Keep newest N backup timestamp folders per workspace; older dirs are pruned on write.
 BACKUP_RETENTION_DIRS = int(os.environ.get("MAGENT_BACKUP_RETENTION", "120"))
-LLM_MAX_TOKENS = 8192
+LLM_MAX_TOKENS = int(os.environ.get("MAGENT_LLM_MAX_TOKENS", "8192"))
 LLM_TEMPERATURE = 0.3
 # Transient HTTP retries for chat.completions (connection reset, timeouts, 5xx).
 LLM_HTTP_RETRY_COUNT = int(os.environ.get("MAGENT_LLM_HTTP_RETRIES", "3"))

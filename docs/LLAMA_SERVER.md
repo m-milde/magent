@@ -131,10 +131,29 @@ setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 8192 -ngl 99 --n-cpu-moe 44 
 
 - **`--load-mode none`** loads the model into memory once. Without it, this model can take up the RAM **twice** and Windows starts swapping to disk, which makes everything very slow.
 
-- **`-c`** is how much text the model can remember at once. Lower (8192) = less memory.
+- **`-c`** is how much text the model can remember at once. Lower (8192) = less memory. Default **16384** is a reasonable balance on 32 GB RAM; **24576** can help long edit sessions if VRAM/RAM stay stable (watch Task Manager).
 - **`--n-cpu-moe`** is how much of the model stays in normal RAM instead of the graphics card. Lower = more on the graphics card = faster, but too low gives "out of memory". On a 4 GB card, try 44, then 40.
 
 Open a new window after changing it.
+
+### mAgent chat context (separate from `-c`)
+
+mAgent sizes how much conversation + tool output it keeps from the server’s **n_ctx** (read from llama-server `/props`). On **16k** context you should see about **~11k tokens** of chat budget after defaults (was ~8k).
+
+To push further without changing the model file:
+
+```powershell
+setx MAGENT_PROMPT_BUDGET_TOKENS 12000
+```
+
+Or raise the server window and mAgent together:
+
+```powershell
+setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 24576 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05"
+setx MAGENT_PROMPT_BUDGET_TOKENS 18000
+```
+
+Restart the terminal and mAgent. If steps get slower or llama-server crashes, lower `-c` or the budget. **`/clear`** still trims a huge session instantly.
 
 ---
 

@@ -97,6 +97,32 @@ def assistant_disk_path_crosscheck(
     return None
 
 
+def assistant_text_after_disk_edits(
+    final_text: str,
+    turn_trust: TurnTrustReport,
+    *,
+    last_reply_detail: str = "empty",
+) -> str:
+    """Honest wrap-up when files changed — smoke failure must not read as 'all verified'."""
+    if final_text.strip():
+        body = final_text.rstrip()
+    else:
+        body = (
+            "Task finished — files were updated on disk. "
+            f"The model's last reply was {last_reply_detail}; see edit diffs above."
+        )
+    if turn_trust.web_smoke == "failed":
+        body += (
+            "\n\nNote (mAgent): browser smoke still reports issues (see run_web_smoke above). "
+            "Light-mode #theme-toggle contrast often fails as white-on-white — "
+            "set visible color and/or background on #theme-toggle for the default (light) page. "
+            "Try: fix light theme toggle contrast — or /smoke."
+        )
+    elif turn_trust.web_smoke == "passed":
+        body += "\n\nBrowser smoke passed (load, toggle, and contrast checks)."
+    return body
+
+
 def format_turn_completion_block(
     modified_paths: list[str],
     trust: TurnTrustReport,

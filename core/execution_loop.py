@@ -37,6 +37,7 @@ from core.turn_completion import (
     DeliveryGateReport,
     TurnTrustReport,
     assistant_disk_path_crosscheck,
+    assistant_text_after_disk_edits,
 )
 from core.turn_gates import (
     DeliveryGateCounters,
@@ -921,6 +922,47 @@ class AgentSession:
                                             )[:500],
                                         }
                                     )
+                                    if name == "edit_file":
+                                        err = str(result.get("error") or "")
+                                        rel = rel_path.strip() if rel_path else tool_path
+                                        if result.get("no_op"):
+                                            push_guidance(
+                                                self.messages,
+                                                f"edit_file no_op on {rel}: that block is already on disk. "
+                                                "Do not repeat the same old_string/new_string. If browser "
+                                                "smoke still fails, edit different lines — e.g. :root "
+                                                "CSS variables (--color-*), or #theme-toggle (smoke uses "
+                                                "the id from index.html, not a different class name). "
+                                                "Then run_web_smoke.",
+                                            )
+                                        elif "old_string not found" in err:
+                                            push_guidance(
+                                                self.messages,
+                                                f"edit_file on {rel}: old_string did not match the file. "
+                                                "Call read_file on that path with line_numbers true, copy "
+                                                "4–10 contiguous lines into old_string (no literal \\n in "
+                                                "JSON). Earlier reads may have been trimmed from context.",
+                                            )
+                                        self.trim_messages(ui)
+                        if (
+                            name == "run_web_smoke"
+                            and result.get("success")
+                            and result.get("passed") is False
+                        ):
+                            turn_trust.web_smoke = "failed"
+                            ui.status(
+                                "Browser smoke: issues found — fix before claiming done."
+                            )
+                            err_blob = json.dumps(result, ensure_ascii=False).lower()
+                            if "theme toggle" in err_blob and "light" in err_blob:
+                                push_guidance(
+                                    self.messages,
+                                    "run_web_smoke failed on LIGHT mode #theme-toggle contrast "
+                                    "(often white text on white button). In linked CSS, set "
+                                    "#theme-toggle { color: …; background: …; } for the default "
+                                    "(non body.dark-mode) page, then run_web_smoke again.",
+                                )
+                                self.trim_messages(ui)
                         ui.tool_result(name, result)
                         if (
                             config.SHOW_EDIT_DIFF_ON_SAVE
@@ -1214,20 +1256,47 @@ class AgentSession:
             last_raw = _last_assistant_raw(self.messages)
             if successful_edits > 0:
                 ui.activity_note(
-                    "Edits and trust gates passed; accepting finish without chat summary."
+                    "Step limit with disk edits — running browser smoke gate before wrap-up…"
                 )
+                ws_step = run_web_smoke_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    user_text=user_text,
+                    client=self.client,
+                    model_id=self.model_id,
+                    permission=effective_perm,
+                    counters=web_smoke_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if ws_step.action == "retry":
+                    if ws_step.nudge:
+                        push_guidance(self.messages, ws_step.nudge)
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=max_iters,
+                        error=(
+                            "Turn used all tool steps while browser smoke still reports issues "
+                            "(e.g. light-mode #theme-toggle contrast). "
+                            "Send: fix #theme-toggle contrast in light mode — or run /smoke and Allow."
+                        ),
+                    )
                 detail = (
                     "reasoning-only (hidden tags)"
                     if is_reasoning_only_reply(last_raw)
                     else "empty"
                 )
+                wrap = assistant_text_after_disk_edits(
+                    final_text,
+                    turn_trust,
+                    last_reply_detail=detail,
+                )
                 return self.finish_successful_turn(
                     ui,
                     user_text=user_text,
-                    assistant_text=(
-                        "Task finished — files were updated on disk and verification "
-                        f"passed. The model's last reply was {detail}; see edit diffs above."
-                    ),
+                    assistant_text=wrap,
                     touched_paths=touched_paths,
                     turn_trust=turn_trust,
                     iteration=iteration,

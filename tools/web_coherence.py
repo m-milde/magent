@@ -218,6 +218,9 @@ def theme_smoke_nudge_lines(workspace: Path) -> list[str]:
         "1. read_file each linked CSS file before edit_file (required for read-before-edit).",
         "2. read_file any JS you already wrote this turn before editing it again.",
         "3. Keep one body.dark-mode { } block; set explicit background-color and --color-bg to dark hex values.",
+        "4. Light mode (default body): #theme-toggle needs visible color AND/OR background — "
+        "often color:#fff on a white button/page (1:1). Use dark icon/text on the light page "
+        "(e.g. color on #theme-toggle, or background on #theme-toggle distinct from page).",
     ]
     if css_links:
         lines.append(f"   Linked CSS: {', '.join(css_links)}")

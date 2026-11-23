@@ -410,7 +410,8 @@ def tool_edit_file(
                     return _err(
                         "edit_file made no change (new_string equals old_string). "
                         "The file already matches new_string — read_file to confirm, then change a different "
-                        "span or run run_web_smoke/validate_syntax instead of repeating this edit.",
+                        "span (e.g. CSS variables or another selector) or run run_web_smoke/validate_syntax "
+                        "instead of repeating this edit.",
                         path=path,
                         no_op=True,
                     )
