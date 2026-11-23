@@ -1,7 +1,0 @@
-config
-core
-interface
-main
-memory
-security
-tools
