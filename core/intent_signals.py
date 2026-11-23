@@ -203,6 +203,38 @@ def user_visual_qa_intent(user_text: str) -> bool:
     return bool(_I18N_VISUAL.search(user_text or ""))
 
 
+_TASK_THEME = re.compile(
+    r"(?iu)\b(theme|toggle|dark\s*mode|light\s*mode|contrast|#\s*theme-toggle)\b"
+)
+_HEADER_LAYOUT = re.compile(
+    r"(?iu)\b("
+    r"header|site-header|page\s*header|hero|banner|navbar|nav\s*bar|"
+    r"main\s*heading|heading|h1|top\s*bar|masthead"
+    r")\b"
+)
+
+
+def user_task_excludes_theme_work(user_text: str) -> bool:
+    """True when the user asked for layout/header work but did not mention theme/contrast."""
+    if not user_text or user_fix_intent(user_text) and _TASK_THEME.search(user_text):
+        return False
+    if user_visual_qa_intent(user_text) or _TASK_THEME.search(user_text):
+        return False
+    return bool(_HEADER_LAYOUT.search(user_text))
+
+
+def turn_scope_user_suffix(user_text: str) -> str:
+    if not user_task_excludes_theme_work(user_text):
+        return ""
+    return (
+        "\n\n---\n"
+        "[mAgent task scope] Header/layout only for this message. "
+        "Do not edit #theme-toggle, theme switcher JS/CSS, body.dark-mode, or contrast fixes. "
+        "Do not call run_web_smoke unless the user asked for browser/QA checks. "
+        "Ignore stale theme/contrast threads in project memory."
+    )
+
+
 def _scrub_path_tokens(text: str) -> str:
     scrub = text
     for rel in html_paths_in_message(text):

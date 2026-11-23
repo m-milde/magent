@@ -59,7 +59,12 @@ from core.turn_gates import (
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
-from core.intent_signals import user_read_only_intent, user_visual_qa_intent
+from core.intent_signals import (
+    turn_scope_user_suffix,
+    user_read_only_intent,
+    user_task_excludes_theme_work,
+    user_visual_qa_intent,
+)
 from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
     user_explore_read_intent,
@@ -508,17 +513,24 @@ class AgentSession:
 
         read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
         tool_free_turn = self.ask_mode or read_only_turn
+        header_only_turn = user_task_excludes_theme_work(user_text)
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
         if read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
+        elif header_only_turn and isinstance(user_content, str):
+            scope = turn_scope_user_suffix(user_text)
+            if scope and scope.strip() not in user_content:
+                user_content = user_content.rstrip() + scope
         self.messages.append({"role": "user", "content": user_content})
         self._turn_messages_backup = copy.deepcopy(self.messages)
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
         include_smoke = not read_only_turn or user_visual_qa_intent(user_text)
+        if header_only_turn and not user_visual_qa_intent(user_text):
+            include_smoke = False
         tools = openai_tool_schemas(
             ask_only=read_only_turn,
             include_web_smoke=include_smoke,
@@ -537,6 +549,10 @@ class AgentSession:
         elif read_only_turn:
             ui.activity_note(
                 "Read/explain request — no file edits this turn (ask for a change to edit)"
+            )
+        elif header_only_turn:
+            ui.activity_note(
+                "Header/layout scope — theme switcher & smoke off this turn unless you named them"
             )
         final_text = ""
         auto_continues = 0
@@ -954,7 +970,11 @@ class AgentSession:
                                 "Browser smoke: issues found — fix before claiming done."
                             )
                             err_blob = json.dumps(result, ensure_ascii=False).lower()
-                            if "theme toggle" in err_blob and "light" in err_blob:
+                            if (
+                                not header_only_turn
+                                and "theme toggle" in err_blob
+                                and "light" in err_blob
+                            ):
                                 push_guidance(
                                     self.messages,
                                     "run_web_smoke failed on LIGHT mode #theme-toggle contrast "

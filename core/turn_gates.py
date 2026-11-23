@@ -20,6 +20,7 @@ from core.read_before_edit import (
     read_before_edit_nudge,
 )
 from core.turn_completion import DeliveryGateReport, TurnTrustReport
+from core.intent_signals import user_task_excludes_theme_work
 from core.turn_integrity import (
     collect_target_paths,
     delivery_gate_issues,
@@ -386,6 +387,14 @@ def run_web_smoke_gate(
         or web_smoke.artifacts
     ):
         ui.verify_gate_summary(web_smoke)
+    if not web_smoke.passed and user_task_excludes_theme_work(user_text):
+        turn_trust.web_smoke = "failed"
+        ui.status(
+            "Browser reported off-scope issues (e.g. theme/contrast) — "
+            "finishing your header/layout task without an auto-fix pass."
+        )
+        ui.activity_note("Theme/smoke not in scope — use /smoke when you want those fixes.")
+        return GateStepResult("proceed")
     if not web_smoke.passed:
         scoped_retry = smoke_should_auto_retry(user_text)
         confirm = getattr(ui, "confirm_action", None)

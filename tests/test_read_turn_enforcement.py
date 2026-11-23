@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 from core import intent_signals
+from core.intent_signals import turn_scope_user_suffix, user_task_excludes_theme_work
 from core.conversation import augment_user_text_for_read_turn
 from core.tool_registry import EXPLORE_READ_TOOL_NAMES, openai_tool_schemas
 
@@ -43,6 +44,11 @@ class ReadTurnEnforcementTests(unittest.TestCase):
         }
         self.assertEqual(names, EXPLORE_READ_TOOL_NAMES)
         self.assertNotIn("run_web_smoke", names)
+
+    def test_header_task_excludes_theme(self) -> None:
+        self.assertTrue(user_task_excludes_theme_work("improve the test page header"))
+        self.assertIn("Header/layout", turn_scope_user_suffix("improve the site header"))
+        self.assertFalse(user_task_excludes_theme_work("fix theme toggle contrast"))
 
     def test_smoke_available_when_explicit_qa(self) -> None:
         names = {
