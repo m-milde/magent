@@ -18,7 +18,6 @@ from config import (
     MAX_WORK_CLAIM_RETRIES,
     PermissionMode,
     TURN_BUDGET_WARN_RATIO,
-    WEB_SMOKE_GATE_MAX_RETRIES,
 )
 from core.llm_chat import complete_chat
 from core.openai_client import create_lm_studio_client
@@ -45,6 +44,8 @@ from core.turn_gates import (
     SyntaxGateCounters,
     TargetFileGateCounters,
     TypecheckGateCounters,
+    VerifyGateCounters,
+    WebSmokeGateCounters,
     WorkClaimGateCounters,
     emit_gate_retry,
     run_delivery_gate,
@@ -52,6 +53,8 @@ from core.turn_gates import (
     run_syntax_gate,
     run_target_file_gate,
     run_typecheck_gate,
+    run_verify_gate,
+    run_web_smoke_gate,
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
@@ -59,10 +62,6 @@ from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
     user_explore_read_intent,
     user_fix_intent,
-    smoke_should_auto_retry,
-    smoke_vision_skip_blocks_turn,
-    touched_includes_web_surface,
-    user_visual_qa_intent,
     work_claim_nudge,
     work_claim_without_disk_edit,
 )
@@ -72,18 +71,6 @@ from interface.terminal_ui import AgentUI
 from memory.session_memory import SessionRecord
 from security.backups import BackupStore
 from security.confirm import tool_needs_confirmation
-from tools.builtin_web_smoke import (
-    apply_vision_review_to_smoke_report,
-    builtin_web_smoke_nudge_message,
-    format_smoke_user_choice_prompt,
-    evaluate_builtin_web_smoke,
-)
-from tools.web_smoke_vision import review_smoke_screenshots
-from tools.project_verify import (
-    evaluate_verify_gate,
-    format_verify_full_access_prompt,
-    verify_gate_nudge_message,
-)
 from security.permissions import can_run_shell
 from tools.verification import EDIT_TOUCH_TOOLS
 
@@ -210,6 +197,8 @@ class AgentSession:
     _turn_messages_backup: list[dict[str, Any]] | None = field(default=None, repr=False)
     startup_notices: list[str] = field(default_factory=list)
     last_turn_trust: TurnTrustReport | None = None
+    last_turn_touched: set[str] = field(default_factory=set)
+    _turn_undo_marks: list[int] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.client = create_lm_studio_client()
@@ -332,13 +321,7 @@ class AgentSession:
             mode_label = "ASK"
         else:
             mode_label = "ACT"
-        paths = []
-        seen: set[str] = set()
-        for c in self.backups.recent_changes(15):
-            p = str(c.get("path", "") or "").strip()
-            if p and p not in seen:
-                seen.add(p)
-                paths.append(p)
+        paths = sorted({p.replace("\\", "/") for p in self.last_turn_touched if p})
         preview = (result.assistant_text or "").strip()
         if result.error and not preview:
             preview = result.error
@@ -492,8 +475,8 @@ class AgentSession:
         work_claim_gate_ct = WorkClaimGateCounters()
         target_file_gate_ct = TargetFileGateCounters()
         read_before_edit_gate_ct = ReadBeforeEditGateCounters()
-        web_smoke_gate_retries = 0
-        verify_gate_retries = 0
+        web_smoke_gate_ct = WebSmokeGateCounters()
+        verify_gate_ct = VerifyGateCounters()
         paths_read_this_turn: set[str] = set()
         touched_paths: set[str] = set()
         successful_edits = 0
@@ -503,6 +486,7 @@ class AgentSession:
         last_tool_signature = ""
         repeat_streak = 0
         repeat_nudge_sent = False
+        turn_change_start = len(self.backups.changes)
 
         ui.begin_turn_activity()
         try:
@@ -915,200 +899,40 @@ class AgentSession:
                 if emit_gate_retry(tc_step, self.messages, ui, self.trim_messages):
                     continue
 
-                if config.BUILTIN_WEB_SMOKE_ENABLED and touched_paths:
-                    web_smoke = evaluate_builtin_web_smoke(
-                        self.workspace,
-                        touched_paths,
-                        skip_if_unavailable=config.BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
-                    )
-                    if (
-                        web_smoke.passed
-                        and config.BUILTIN_WEB_SMOKE_VISION_REVIEW
-                        and web_smoke.artifacts
-                        and (
-                            user_visual_qa_intent(user_text)
-                            or (
-                                config.BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
-                                and touched_includes_web_surface(touched_paths)
-                            )
-                        )
-                    ):
-                        ui.activity_note("Reviewing smoke screenshots (vision model)…")
-                        vision = review_smoke_screenshots(
-                            self.client,
-                            self.model_id,
-                            self.workspace,
-                            web_smoke.artifacts,
-                        )
-                        if vision.get("skipped"):
-                            ui.activity_note(
-                                f"Smoke vision skipped: {vision.get('reason', 'not a VLM')}"
-                            )
-                        apply_vision_review_to_smoke_report(web_smoke, vision)
-                        web_touched = touched_includes_web_surface(touched_paths)
-                        if smoke_vision_skip_blocks_turn(
-                            vision,
-                            skip_non_vlm=config.BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM,
-                            require_vision_on_web_edit=(
-                                config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT
-                                and config.BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT
-                            ),
-                            web_surface_touched=web_touched,
-                        ):
-                            hint = (
-                                "Load a vision-capable model in LM Studio for HTML/CSS work, "
-                                "or set config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
-                            )
-                            web_smoke.passed = False
-                            web_smoke.failures.append(
-                                {
-                                    "name": "web smoke vision review",
-                                    "error": f"{vision.get('reason', 'vision required')}. {hint}",
-                                }
-                            )
-                    if (
-                        web_smoke.hooks_run
-                        or web_smoke.failures
-                        or web_smoke.skipped
-                        or web_smoke.artifacts
-                    ):
-                        ui.verify_gate_summary(web_smoke)
-                    if not web_smoke.passed:
-                        scoped_retry = smoke_should_auto_retry(user_text)
-                        confirm = getattr(ui, "confirm_action", None)
-                        user_fix = False
-                        if config.SMOKE_GATE_ASK_BEFORE_FIX and confirm:
-                            ui.status(
-                                "Browser check found issues — Allow/Deny to fix or finish."
-                            )
-                            ui.activity_note(
-                                "Smoke/contrast: click Allow to fix now, Deny to finish your task."
-                            )
-                            user_fix = bool(
-                                confirm(format_smoke_user_choice_prompt(web_smoke))
-                            )
-                        elif (
-                            not config.SMOKE_GATE_ASK_BEFORE_FIX
-                            and not config.SMOKE_GATE_SCOPE_STRICT
-                        ) or (
-                            not config.SMOKE_GATE_ASK_BEFORE_FIX and scoped_retry
-                        ):
-                            user_fix = True
-                        if user_fix and web_smoke_gate_retries < WEB_SMOKE_GATE_MAX_RETRIES:
-                            web_smoke_gate_retries += 1
-                            ui.status(
-                                "Web smoke — asking model to fix reported issues…"
-                            )
-                            ui.activity_note(
-                                f"Web smoke retry {web_smoke_gate_retries}/{WEB_SMOKE_GATE_MAX_RETRIES}"
-                            )
-                            push_guidance(
-                                self.messages, builtin_web_smoke_nudge_message(web_smoke)
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        elif (
-                            user_fix
-                            and web_smoke_gate_retries >= WEB_SMOKE_GATE_MAX_RETRIES
-                        ):
-                            turn_trust.web_smoke = "failed"
-                            ui.status(
-                                "Browser smoke still failing after "
-                                f"{WEB_SMOKE_GATE_MAX_RETRIES} fix loops — "
-                                "completing turn; your edits are on disk. Run /smoke or tweak CSS."
-                            )
-                            ui.activity_note(
-                                "Web smoke max retries — turn will finish (not a hard stop)."
-                            )
-                        elif not user_fix:
-                            ui.status(
-                                "Task finished — browser issues left for later (/smoke)."
-                            )
-                    if web_smoke.passed:
-                        turn_trust.web_smoke = "passed"
-                    elif web_smoke.skipped:
-                        turn_trust.web_smoke = "skipped"
-                    elif not web_smoke.passed and turn_trust.web_smoke != "failed":
-                        turn_trust.web_smoke = "failed"
+                ws_step = run_web_smoke_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    user_text=user_text,
+                    client=self.client,
+                    model_id=self.model_id,
+                    permission=effective_perm,
+                    counters=web_smoke_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if emit_gate_retry(ws_step, self.messages, ui, self.trim_messages):
+                    continue
 
-                if config.VERIFY_GATE_ENABLED and touched_paths:
-                    verify_perm = self.permission
-                    saved_perm = self.permission
-                    verify_elevated = False
-                    if (
-                        config.PROMPT_FOR_FULL_SHELL
-                        and not can_run_shell(self.permission)
-                    ):
-                        prompt_body = format_verify_full_access_prompt(
-                            self.workspace, touched_paths
-                        )
-                        confirm = getattr(ui, "confirm_full_shell", None) or getattr(
-                            ui, "confirm_action", None
-                        )
-                        if prompt_body and confirm:
-                            ui.status(
-                                "verify.yaml needs shell — Allow/Deny to run project hooks…"
-                            )
-                            ui.activity_note(
-                                "verify.yaml: click Allow or Deny in the dialog (center of screen)."
-                            )
-                            if confirm(prompt_body):
-                                verify_perm = PermissionMode.FULL
-                                self.permission = PermissionMode.FULL
-                                verify_elevated = True
-                                self.refresh_system_prompt()
-                                ui.activity_note(
-                                    "FULL approved — running verify.yaml hooks."
-                                )
-                            else:
-                                ui.activity_note(
-                                    "verify.yaml skipped — FULL not approved."
-                                )
-                    try:
-                        verify_report = evaluate_verify_gate(
-                            self.workspace,
-                            touched_paths,
-                            permission=verify_perm,
-                            skip_without_full=config.VERIFY_GATE_SKIP_WITHOUT_FULL,
-                        )
-                    finally:
-                        if verify_elevated:
-                            self.permission = saved_perm
-                            self.refresh_system_prompt()
-                    if verify_report.config_path and (
-                        verify_report.hooks_run
-                        or verify_report.failures
-                        or verify_report.skipped
-                    ):
-                        ui.verify_gate_summary(verify_report)
-                    if not verify_report.passed:
-                        if verify_gate_retries < config.VERIFY_GATE_MAX_RETRIES:
-                            verify_gate_retries += 1
-                            ui.status(
-                                "Verify gate blocked completion — asking model to fix or explain…"
-                            )
-                            ui.activity_note(
-                                f"Verify gate retry {verify_gate_retries}/{config.VERIFY_GATE_MAX_RETRIES}"
-                            )
-                            push_guidance(
-                                self.messages, verify_gate_nudge_message(verify_report)
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Project verify.yaml hooks still failing after "
-                                f"{config.VERIFY_GATE_MAX_RETRIES} retries. See /verify or fix commands."
-                            ),
-                        )
-                    if verify_report.passed:
-                        turn_trust.verify = "passed"
-                    elif verify_report.skipped:
-                        turn_trust.verify = "skipped"
+                verify_step = run_verify_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    permission=self.permission,
+                    set_permission=lambda mode: setattr(self, "permission", mode),
+                    refresh_system_prompt=self.refresh_system_prompt,
+                    counters=verify_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if verify_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=verify_step.error or "Verify gate failed.",
+                    )
+                if emit_gate_retry(verify_step, self.messages, ui, self.trim_messages):
+                    continue
 
                 rb_step = run_read_before_edit_gate(
                     workspace=self.workspace,
@@ -1303,6 +1127,9 @@ class AgentSession:
             )
         finally:
             ui.end_turn_activity()
+            self.last_turn_touched = {p.replace("\\", "/") for p in touched_paths}
+            if len(self.backups.changes) > turn_change_start:
+                self._turn_undo_marks.append(turn_change_start)
 
     def _run_plan_turn(
         self,

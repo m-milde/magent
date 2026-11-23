@@ -1,0 +1,257 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""Language-agnostic intent for trust gates — paths, markup, and i18n cues before English regex."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path, PurePosixPath
+
+_PATH_RE = re.compile(
+    r"(?:^|[\s`\"'(\[])"
+    r"([\w][\w./\\-]*\.(?:css|scss|html?|js|mjs|cjs|jsx|ts|tsx|py|json|toml|ya?ml|md))"
+    r"(?:$|[\s`\"')\],:;])",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_HTML_FILE_LOOSE = re.compile(r"(?i)\b([\w][\w./\\-]*\.(?:html|htm))\b")
+
+# Structural markup in the user message (any language).
+_HTML_SNIPPET = re.compile(
+    r"<\s*/?\s*[a-zA-Z][\w:-]*(?:\s|>|/)",
+)
+_DOM_HINT = re.compile(
+    r"(?i)(?:class|id)\s*=\s*[\"'][^\"']+[\"']|#[\w-]{2,}|(?<![\w./\\])\.[a-z][\w-]*",
+)
+
+# Supplementary tokens (EN + common EU languages + Cyrillic BG/RU-style edit verbs).
+_I18N_EDIT = re.compile(
+    r"(?iu)\b("
+    r"add|remove|delete|change|update|edit|fix|insert|modify|tweak|move|rename|"
+    r"create|build|write|replace|append|prepend|strip|darken|lighten|adjust|tune|improve|"
+    r"hinzu(?:fügen|fugen)|ändere|andere|erstelle|bearbeite|"
+    r"agregar|añadir|cambiar|actualizar|crear|modificar|"
+    r"ajouter|modifier|créer|supprimer|changer|"
+    r"добави|добав|промени|промяна|създай|създаване|поправи|премахни|"
+    r"изтри|замени|обнови|редактирай"
+    r")\b"
+)
+
+_I18N_READ = re.compile(
+    r"(?iu)\b("
+    r"read|show|explain|describe|list|what|how|why|diff|compare|inspect|review|"
+    r"summarize|understand|"
+    r"erkläre|erklaere|zeige|beschreibe|warum|wieso|"
+    r"explica|explicar|mostrar|describir|"
+    r"explique|décrire|pourquoi|"
+    r"обясни|покажи|опиши|какво|защо|прочети"
+    r")\b"
+)
+
+_I18N_FIX = re.compile(
+    r"(?iu)\b("
+    r"fix|repair|correct|resolve|syntax|error|broken|invalid|edit|update|"
+    r"reparieren|korrigieren|fehler|"
+    r"corregir|arreglar|error|"
+    r"corriger|réparer|erreur|"
+    r"поправи|грешка|коригирай|ремонт"
+    r")\b"
+)
+
+_I18N_PAGE = re.compile(
+    r"(?iu)\b("
+    r"test page|landing page|html page|the page|web page|home page|"
+    r"webseite|seite|startseite|"
+    r"página|pagina web|"
+    r"page d'accueil|"
+    r"страниц\w*|уеб\s*страниц\w*|начална\s*страниц\w*"
+    r")\b"
+)
+
+_I18N_MARKUP = re.compile(
+    r"(?iu)\b("
+    r"html|markup|dom|element|elements|tag|tags|node|content|structure|layout|"
+    r"component|widget|block|snippet|template|frontend|ui|visible|screen|"
+    r"разметка|елемент|компонент|макет|интерфейс"
+    r")\b"
+)
+
+_I18N_VISUAL = re.compile(
+    r"(?iu)\b("
+    r"smoke|contrast|accessib|a11y|wcag|theme|dark mode|visual|"
+    r"color|colour|readable|legib|"
+    r"kontrast|farben|dunkelmodus|"
+    r"contraste|tema|"
+    r"контраст\w*|тема|цвят|цвет|тъмен\s*режим"
+    r")\b"
+)
+
+_WEB_SUFFIX = frozenset({".html", ".htm", ".css", ".scss", ".js", ".mjs", ".cjs"})
+_EN_EDIT_FALLBACK = re.compile(
+    r"(?i)\b(add|remove|delete|change|update|edit|fix|insert|modify|create|build|write)\b"
+)
+
+
+def paths_in_message(text: str, *, workspace: Path | None = None) -> set[str]:
+    if not text:
+        return set()
+    found: set[str] = set()
+    for m in _PATH_RE.finditer(text):
+        raw = m.group(1).replace("\\", "/").lstrip("./")
+        if ".." in raw:
+            continue
+        if workspace and not (workspace / raw).exists() and "/" not in raw:
+            continue
+        found.add(raw)
+    for m in _HTML_FILE_LOOSE.finditer(text):
+        raw = m.group(1).replace("\\", "/").lstrip("./")
+        if ".." not in raw:
+            found.add(raw)
+    return found
+
+
+def html_paths_in_message(text: str) -> set[str]:
+    out: set[str] = set()
+    out |= paths_in_message(text)
+    for m in _HTML_FILE_LOOSE.finditer(text or ""):
+        raw = m.group(1).replace("\\", "/").lstrip("./")
+        if ".." not in raw:
+            out.add(raw)
+    return {p for p in out if PurePosixPath(p).suffix.lower() in (".html", ".htm")}
+
+
+def has_structural_markup_cue(text: str) -> bool:
+    if not text:
+        return False
+    return bool(_HTML_SNIPPET.search(text) or _DOM_HINT.search(text))
+
+
+def has_web_path_cue(text: str, *, workspace: Path | None = None) -> bool:
+    for rel in paths_in_message(text, workspace=workspace):
+        if PurePosixPath(rel).suffix.lower() in _WEB_SUFFIX:
+            return True
+    return False
+
+
+def is_pure_question(text: str) -> bool:
+    t = (text or "").strip()
+    if not t.endswith("?"):
+        return False
+    return not (paths_in_message(text) or has_structural_markup_cue(text))
+
+
+def user_read_only_intent(user_text: str, workspace: Path | None = None) -> bool:
+    """Structural read/explain — works without English-only verbs."""
+    if not user_text or user_fix_intent(user_text):
+        return False
+    if _I18N_EDIT.search(user_text) or has_structural_markup_cue(user_text):
+        return False
+    if is_pure_question(user_text):
+        return True
+    if _I18N_READ.search(user_text) and not _I18N_EDIT.search(user_text):
+        return True
+    return False
+
+
+def user_has_edit_intent(user_text: str, workspace: Path | None = None) -> bool:
+    if not user_text:
+        return False
+    if user_read_only_intent(user_text, workspace):
+        return False
+    if _I18N_EDIT.search(user_text) or _EN_EDIT_FALLBACK.search(user_text):
+        return True
+    if has_structural_markup_cue(user_text):
+        return True
+    if has_web_path_cue(user_text, workspace=workspace) and not is_pure_question(user_text):
+        return True
+    if paths_in_message(user_text, workspace=workspace) and not is_pure_question(user_text):
+        return True
+    return False
+
+
+def user_fix_intent(user_text: str) -> bool:
+    if not user_text:
+        return False
+    if _I18N_FIX.search(user_text):
+        return True
+    if paths_in_message(user_text) and re.search(
+        r"(?i)(error|exception|fail|broken|invalid|syntax|\d{3,4})",
+        user_text,
+    ):
+        return True
+    return False
+
+
+def user_visual_qa_intent(user_text: str) -> bool:
+    return bool(_I18N_VISUAL.search(user_text or ""))
+
+
+def _scrub_path_tokens(text: str) -> str:
+    scrub = text
+    for rel in html_paths_in_message(text):
+        scrub = re.sub(re.escape(rel), " ", scrub, flags=re.I)
+    for m in _HTML_FILE_LOOSE.finditer(text):
+        scrub = scrub.replace(m.group(1), " ")
+    return scrub
+
+
+def user_expects_entry_page_delivery(user_text: str) -> bool:
+    """Likely needs index.html (or default page) — structural + i18n, not English-only."""
+    if not user_text:
+        return False
+    named = html_paths_in_message(user_text)
+    if named and not any(Path(p).name.lower() == "index.html" for p in named):
+        return False
+    if any(Path(p).name.lower() == "index.html" for p in named):
+        return user_has_edit_intent(user_text)
+    if _I18N_PAGE.search(user_text):
+        return True
+    if has_structural_markup_cue(user_text) and user_has_edit_intent(user_text):
+        return True
+    scrub = _scrub_path_tokens(user_text)
+    if user_has_edit_intent(user_text) and (
+        _I18N_MARKUP.search(scrub) or has_web_path_cue(user_text)
+    ):
+        return True
+    return bool(
+        user_has_edit_intent(user_text)
+        and any(Path(p).name.lower() == "index.html" for p in named)
+    )
+
+
+def user_expects_html_delivery(user_text: str, workspace: Path | None = None) -> bool:
+    if not user_text:
+        return False
+    scrub = _scrub_path_tokens(user_text)
+    if user_read_only_intent(user_text, workspace):
+        if not _I18N_MARKUP.search(scrub) and not user_expects_entry_page_delivery(
+            user_text
+        ):
+            return False
+    if user_has_edit_intent(user_text, workspace) and html_paths_in_message(user_text):
+        return True
+    if user_expects_entry_page_delivery(user_text):
+        return True
+    return bool(user_has_edit_intent(user_text, workspace) and _I18N_MARKUP.search(scrub))
+
+
+def user_requests_missing_html_path(
+    user_text: str, workspace: Path, norm_touched: set[str]
+) -> list[str]:
+    """HTML paths named in text that are still missing on disk after edits."""
+    if not user_has_edit_intent(user_text, workspace):
+        return []
+    missing: list[str] = []
+    for rel in sorted(html_paths_in_message(user_text)):
+        norm = rel.replace("\\", "/")
+        if norm.lower() == "index.html":
+            continue
+        if (workspace / norm).is_file():
+            continue
+        if norm in norm_touched or norm.lower() in {p.lower() for p in norm_touched}:
+            continue
+        missing.append(norm)
+    return missing

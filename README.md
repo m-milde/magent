@@ -53,6 +53,8 @@ This adds `E:\work\magent` to your **user** `PATH` and uses `magent.cmd` (same a
 
 **Alternative (venv only):** after `pip install -r requirements.txt`:
 
+**Windows:** see [docs/QUICKSTART.md](docs/QUICKSTART.md) (`run.bat`, Ctrl+Shift+Q quit).
+
 ```powershell
 .\.venv\Scripts\pip install -e .
 .\.venv\Scripts\activate
@@ -83,7 +85,7 @@ magent -w "E:\path\to\project"
 - **Edit preview** — optional `MAGENT_EDIT_PREVIEW=1`: unified diff + Apply/Reject before each write/edit/patch
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
 - **Context trim** — shrinks old tool output, sizes limit from LM Studio when possible; warns in status when full
-- **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart
+- **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart; **`/undo`** reverts the last turn
 - **FULL shell** — confirm each new command (allow once → skip repeats this session); see [docs/SHELL_SAFETY.md](docs/SHELL_SAFETY.md)
 
 Sessions, backups, git tools — type `/help` in the app.

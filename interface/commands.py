@@ -191,6 +191,32 @@ def handle_slash_command(
             ui.error(result.get("error", "rollback failed"))
         return CommandResult(True)
 
+    if cmd == "/undo":
+        if not session._turn_undo_marks:
+            ui.error("No completed turn with file changes to undo.")
+            return CommandResult(True)
+        mark = session._turn_undo_marks[-1]
+        if not ui.confirm_action(
+            "Undo the last turn — restore or remove every file changed that turn?"
+        ):
+            ui.status("Undo cancelled.")
+            return CommandResult(True)
+        session._turn_undo_marks.pop()
+        result = session.backups.undo_changes_from(mark)
+        if not result.get("restored") and not result.get("removed_created"):
+            ui.error(result.get("error", "undo failed"))
+            return CommandResult(True)
+        restored = result.get("restored") or []
+        removed = result.get("removed_created") or []
+        if restored:
+            ui.status(f"Undo restored: {', '.join(restored[:12])}")
+        if removed:
+            ui.status(f"Undo removed created: {', '.join(removed[:12])}")
+        for err in result.get("errors") or []:
+            ui.error(str(err))
+        session.last_turn_touched = set()
+        return CommandResult(True)
+
     if cmd == "/memory":
         ensure_global_memory()
         ui.show_memory("Global memory", load_global_memory())

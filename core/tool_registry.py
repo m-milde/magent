@@ -392,6 +392,15 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
     except json.JSONDecodeError as e:
         return {"success": False, "error": f"Invalid tool arguments JSON: {e}"}
 
+    from core.agent_log import log_audit
+
+    log_audit(
+        "tool_call",
+        tool=name,
+        permission=str(ctx.permission),
+        workspace=str(ctx.workspace),
+    )
+
     if ctx.ask_only and name not in ASK_MODE_TOOL_NAMES:
         return {
             "success": False,

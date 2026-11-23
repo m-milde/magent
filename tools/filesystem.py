@@ -44,6 +44,12 @@ def _atomic_write_text(
     write_bom: bool = False,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    prev_mode = None
+    if path.is_file():
+        try:
+            prev_mode = path.stat().st_mode
+        except OSError:
+            pass
     payload = text.replace("\n", newline) if newline == "\r\n" else text
     fd, tmp = tempfile.mkstemp(
         prefix=".magent_", suffix=path.suffix, dir=str(path.parent)
@@ -56,6 +62,11 @@ def _atomic_write_text(
                 handle.write(b"\xef\xbb\xbf")
             handle.write(body)
         os.replace(tmp, path)
+        if prev_mode is not None:
+            try:
+                os.chmod(path, prev_mode)
+            except OSError:
+                pass
     except Exception:
         try:
             os.unlink(tmp)
@@ -222,6 +233,15 @@ def tool_read_file(
         target = resolve_in_workspace(workspace, path)
     except PermissionError as e:
         return _err(str(e))
+    secret_block = protected_path_reason(path)
+    if secret_block and (
+        path.replace("\\", "/").lower().endswith(".env")
+        or path.replace("\\", "/").split("/")[-1].lower().startswith(".env.")
+    ):
+        return _err(
+            "Refusing to read credentials file (.env). Use environment or a secrets "
+            "manager outside the agent."
+        )
     if not target.is_file():
         return _err(f"Not a file: {target}")
     try:
@@ -252,11 +272,20 @@ def tool_read_file(
         content = "\n".join(slice_lines)
         if e < total_lines or s > 1:
             content += "\n"
+    next_start_line: int | None = None
     if len(content) > TOOL_READ_FILE_MAX_CHARS:
-        head = content[: TOOL_READ_FILE_MAX_CHARS // 2]
-        tail = content[-(TOOL_READ_FILE_MAX_CHARS // 4) :]
-        content = (
-            f"{head}\n…[{len(content) - len(head) - len(tail)} chars omitted]…\n{tail}"
+        half = max(1, len(slice_lines) // 2)
+        keep = slice_lines[:half]
+        next_start_line = min(total_lines, s + half)
+        if line_numbers:
+            content = "\n".join(f"{s + i}: {ln}" for i, ln in enumerate(keep))
+        else:
+            content = "\n".join(keep)
+            if half < len(slice_lines):
+                content += "\n"
+        content += (
+            f"\n…[{len(slice_lines) - half} lines omitted — read_file "
+            f"start_line={next_start_line} end_line={e}]…"
         )
     meta: dict = {
         "path": path,
@@ -275,6 +304,13 @@ def tool_read_file(
         meta["partial"] = True
     if meta.get("content") and len(meta["content"]) >= TOOL_READ_FILE_MAX_CHARS - 32:
         meta["truncated_for_context"] = True
+    if next_start_line is not None:
+        meta["next_start_line"] = next_start_line
+        meta["hint"] = (
+            f"Partial read truncated. Continue with read_file(path, "
+            f"start_line={next_start_line}, end_line={e})."
+        )
+    elif s > 1 or e < total_lines:
         meta["hint"] = (
             f"Use read_file with start_line/end_line on {path!r} for a smaller slice."
         )

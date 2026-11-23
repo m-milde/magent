@@ -421,6 +421,7 @@ class AgentUI:
 | `/history` | Recent file changes this session |
 | `/diff [path]` | Diff vs last backup |
 | `/rollback <path>` | Restore file from last backup |
+| `/undo` | Revert all files changed on the last turn |
 | `/memory` | Global + project memory |
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |

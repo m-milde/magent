@@ -22,10 +22,8 @@ from textual.widgets import Button, Select, Static, TextArea
 
 from interface.copyable_rich_log import CopyableRichLog
 
+import config
 from config import (
-    LLM_SHOW_STREAM_TOKENS,
-    MAX_QUEUED_PROMPTS,
-    PROMPT_BUSY_CHOICE_DIALOG,
     TEXTUAL_SIDEBAR_WIDTH,
     TEXTUAL_SIDEBAR_WIDTH_MAX,
     TEXTUAL_SIDEBAR_WIDTH_MIN,
@@ -695,7 +693,7 @@ class MAgentApp(App[None]):
         n_img = len(self.session.pending_images)
         if n_img:
             body += f"[bold]Attachments[/]\n{n_img} image(s) for next send\n\n"
-        if LLM_SHOW_STREAM_TOKENS:
+        if config.LLM_SHOW_STREAM_TOKENS:
             body += f"[bold]Tokens (session)[/]\n{self.session.token_totals.sidebar_markup()}\n\n"
         body += f"[bold]Session[/]\n{sid}\n"
         self.query_one("#status-sidebar", Static).update(body)
@@ -830,9 +828,9 @@ class MAgentApp(App[None]):
         )
 
     def _enqueue_prompt(self, line: str, *, images: list[Path]) -> bool:
-        if MAX_QUEUED_PROMPTS <= 0:
+        if config.MAX_QUEUED_PROMPTS <= 0:
             return False
-        if len(self._prompt_queue) >= MAX_QUEUED_PROMPTS:
+        if len(self._prompt_queue) >= config.MAX_QUEUED_PROMPTS:
             return False
         self._prompt_queue.append({"line": line, "images": images})
         return True
@@ -870,12 +868,15 @@ class MAgentApp(App[None]):
         self.push_screen(PassiveCommandScreen(line, ui.as_markup()))
 
     def _handle_busy_prompt(self, line: str, snap_images: list[Path], text_area: PromptTextArea) -> None:
-        if not PROMPT_BUSY_CHOICE_DIALOG:
+        if not config.PROMPT_BUSY_CHOICE_DIALOG:
             self._queue_busy_prompt(line, snap_images, text_area)
             return
 
         preview = line if len(line) <= 400 else line[:397] + "…"
-        queue_ok = MAX_QUEUED_PROMPTS > 0 and len(self._prompt_queue) < MAX_QUEUED_PROMPTS
+        queue_ok = (
+            config.MAX_QUEUED_PROMPTS > 0
+            and len(self._prompt_queue) < config.MAX_QUEUED_PROMPTS
+        )
 
         def _done(choice: str | None) -> None:
             if choice == "interrupt":
@@ -912,7 +913,7 @@ class MAgentApp(App[None]):
             extra = " (with image)" if snap_images else ""
             self.write_log(
                 f"\n[{WARN}]Queued[/] [{FG_DIM}]{line[:120]}{'…' if len(line) > 120 else ''}"
-                f"{extra} — position {n}/{MAX_QUEUED_PROMPTS}.[/]\n"
+                f"{extra} — position {n}/{config.MAX_QUEUED_PROMPTS}.[/]\n"
             )
             self.notify(f"Queued ({n})", title="mAgent busy", timeout=4)
             self._refresh_chrome()

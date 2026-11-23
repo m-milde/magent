@@ -55,8 +55,16 @@ def ensure_project_memory(workspace: Path) -> Path:
     agent_root = workspace.resolve() / MEMORY_DIR_NAME
     agent_root.mkdir(parents=True, exist_ok=True)
     gitignore = agent_root / ".gitignore"
+    template = "# mAgent local state\n*\n!.gitignore\n"
     if not gitignore.is_file():
-        gitignore.write_text("# mAgent local state\n*\n!.gitignore\n", encoding="utf-8")
+        gitignore.write_text(template, encoding="utf-8")
+    else:
+        try:
+            body = gitignore.read_text(encoding="utf-8", errors="replace")
+            if "*" not in body:
+                gitignore.write_text(template, encoding="utf-8")
+        except OSError:
+            pass
     root = project_memory_root(workspace)
     root.mkdir(parents=True, exist_ok=True)
     for name in FILES:

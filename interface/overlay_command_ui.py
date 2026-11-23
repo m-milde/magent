@@ -52,7 +52,7 @@ class OverlayCollectUI(AgentUI):
             f"[{c}]/attach[/]  [{c}]/model[/]  [{c}]/workspace[/]  [{c}]/permissions[/]\n"
             f"[{c}]/clear[/]  [{c}]/new[/]  [{c}]/sessions[/]  [{c}]/resume[/]  "
             f"[{c}]/history[/]\n"
-            f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/memory[/]  "
+            f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/undo[/]  [{c}]/memory[/]  "
             f"[{c}]/project[/]  [{c}]/project analyze[/]\n"
             f"[{c}]/exit[/][/]\n\n"
             f"[{d}]While a task runs, read-only commands (/help, /status, …) open this "
@@ -134,6 +134,10 @@ class OverlayCollectUI(AgentUI):
         pass
 
     def llm_wait_done(self, step: int, model_id: str, *, progress=None) -> None:
+        pass
+
+    def llm_wait_end(self) -> None:
+        """Execution loop uses llm_wait_end after streaming."""
         pass
 
     def llm_live_preview(self, hint: str, step: int, model_id: str, *, progress=None) -> None:

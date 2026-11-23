@@ -143,7 +143,20 @@ def _run_checks(
     capture_screenshots: bool,
     dom_layout_check: bool,
     run_theme_toggle: bool,
+    run_contrast: bool | None = None,
 ) -> tuple[list[str], list[str]]:
+    from core.project_profile import ProjectKind, get_project_profile
+
+    if run_contrast is None:
+        prof = get_project_profile(workspace)
+        run_contrast = bool(
+            config.BUILTIN_WEB_SMOKE_CONTRAST
+            and prof.kind == ProjectKind.STATIC_WEB
+        )
+    else:
+        run_contrast = bool(run_contrast and config.BUILTIN_WEB_SMOKE_CONTRAST)
+    prof = get_project_profile(workspace)
+    run_theme_toggle = run_theme_toggle and prof.smoke_theme_toggle
     from playwright.sync_api import sync_playwright
 
     js_errors: list[str] = []
@@ -179,7 +192,7 @@ def _run_checks(
                 page.screenshot(path=str(light_path), full_page=True)
                 artifacts.append(_rel_smoke_path(workspace, light_name))
 
-            if config.BUILTIN_WEB_SMOKE_CONTRAST:
+            if run_contrast:
                 failures.extend(audit_page_contrast(page, theme="light"))
 
             toggle = page.locator("#theme-toggle")
@@ -203,7 +216,7 @@ def _run_checks(
                     dark_path = shot_dir / dark_name
                     page.screenshot(path=str(dark_path), full_page=True)
                     artifacts.append(_rel_smoke_path(workspace, dark_name))
-                if config.BUILTIN_WEB_SMOKE_CONTRAST:
+                if run_contrast:
                     failures.extend(audit_page_contrast(page, theme="dark"))
         finally:
             browser.close()
@@ -239,8 +252,17 @@ def _run_checks_all_pages(
 
 
 def should_run_builtin_web_smoke(workspace: Path, touched_paths: set[str] | list[str]) -> bool:
+    from core.project_profile import get_project_profile
+
     touched = [p.replace("\\", "/") for p in touched_paths]
     if not touched or not _touched_web_files(touched):
+        return False
+    prof = get_project_profile(workspace)
+    if not prof.static_http_smoke:
+        for rel in touched:
+            if PurePosixPath(rel).suffix.lower() in (".html", ".htm"):
+                if (workspace / rel).is_file():
+                    return True
         return False
     if _entry_html(workspace) is not None:
         return True
@@ -384,8 +406,16 @@ def evaluate_builtin_web_smoke(
     touched_paths: set[str] | list[str],
     *,
     skip_if_unavailable: bool,
+    permission=None,
 ) -> VerifyGateReport:
+    from config import PermissionMode
+    from tools.web_smoke_dev import execute_dev_server_smoke, should_run_dev_server_smoke
+
     ws = workspace.resolve()
+    perm = permission if permission is not None else PermissionMode.EDIT
+    if should_run_dev_server_smoke(ws, touched_paths, perm):
+        return execute_dev_server_smoke(ws, skip_if_unavailable=skip_if_unavailable)
+
     report = VerifyGateReport(config_path=None, title=GATE_TITLE)
     if not should_run_builtin_web_smoke(ws, touched_paths):
         report.passed = True

@@ -227,3 +227,58 @@ class BackupStore:
                 }
             )
         return out
+
+    def _rewrite_changes_log(self) -> None:
+        path = self._changes_log_path()
+        rows: list[str] = []
+        for rec in self.changes:
+            rows.append(
+                json.dumps(
+                    {
+                        "relative_path": rec.relative_path,
+                        "backup_file": str(rec.backup_file),
+                        "timestamp": rec.timestamp,
+                        "operation": rec.operation,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        if rows:
+            path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        elif path.is_file():
+            path.write_text("", encoding="utf-8")
+
+    def undo_changes_from(self, start_index: int) -> dict:
+        """Revert every backup record from start_index onward (whole turn)."""
+        if start_index < 0 or start_index > len(self.changes):
+            return {"success": False, "error": "Invalid undo mark"}
+        batch = self.changes[start_index:]
+        if not batch:
+            return {"success": False, "error": "Last turn made no tracked file changes"}
+        restored: list[str] = []
+        removed: list[str] = []
+        errors: list[str] = []
+        for rec in reversed(batch):
+            rel = rec.relative_path
+            target = self.workspace / rel
+            try:
+                if rec.operation == "created_file":
+                    if target.is_file():
+                        target.unlink()
+                        removed.append(rel)
+                elif rec.backup_file.is_file():
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(rec.backup_file, target)
+                    restored.append(rel)
+                else:
+                    errors.append(f"{rel}: missing backup file")
+            except OSError as exc:
+                errors.append(f"{rel}: {exc}")
+        self.changes = self.changes[:start_index]
+        self._rewrite_changes_log()
+        return {
+            "success": not errors,
+            "restored": restored,
+            "removed_created": removed,
+            "errors": errors,
+        }

@@ -1,0 +1,71 @@
+# Copyright (c) 2026 M.Milde
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from core import intent_signals
+from core.turn_integrity import (
+    delivery_gate_issues,
+    user_expects_entry_html_edit,
+    user_explore_read_intent,
+    user_fix_intent,
+    user_visual_qa_intent,
+)
+
+
+class IntentSignalsI18nTests(unittest.TestCase):
+    def test_bulgarian_page_row(self) -> None:
+        msg = "Добави още един ред в таблицата на страницата"
+        self.assertTrue(user_expects_entry_html_edit(msg))
+
+    def test_german_add_card(self) -> None:
+        msg = "Füge eine weitere Karte zur Seite hinzu"
+        self.assertTrue(intent_signals.user_expects_entry_page_delivery(msg))
+
+    def test_structural_markup_without_english(self) -> None:
+        msg = 'в <div class="card"></div> добави още един ред'
+        self.assertTrue(intent_signals.user_has_edit_intent(msg))
+
+    def test_path_only_not_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "css").mkdir()
+            (ws / "css/a.css").write_text("{}", encoding="utf-8")
+            msg = "css/a.css — да промениш margin"
+            self.assertTrue(intent_signals.user_has_edit_intent(msg, workspace=ws))
+            self.assertFalse(user_explore_read_intent(msg, workspace=ws))
+
+    def test_pure_question_path_is_read(self) -> None:
+        self.assertTrue(
+            user_explore_read_intent("What does index.html do?", workspace=Path("."))
+        )
+
+    def test_bulgarian_fix_intent(self) -> None:
+        self.assertTrue(user_fix_intent("поправи грешката в js/app.js"))
+
+    def test_bulgarian_visual_qa(self) -> None:
+        self.assertTrue(user_visual_qa_intent("провери контраста на .card"))
+
+    def test_delivery_gate_non_english_page_task(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "index.html").write_text("<html><body></body></html>", encoding="utf-8")
+            issues = delivery_gate_issues(
+                user_text="Добави още една карта на страницата",
+                assistant_text="Готово.",
+                touched_paths={"css/styles.css"},
+                workspace=ws,
+                file_digests_before={},
+            )
+            self.assertTrue(any("index.html was not edited" in i for i in issues))
+
+    def test_html_snippet_triggers_delivery(self) -> None:
+        msg = "In <section id=\"hero\"> add one more button"
+        self.assertTrue(user_expects_entry_html_edit(msg))
+
+
+if __name__ == "__main__":
+    unittest.main()

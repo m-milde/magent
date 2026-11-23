@@ -9,17 +9,32 @@ description = "Local LM Studio coding agent"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "See LICENSE file" }
+dependencies = [
+    "openai>=1.40.0,<2",
+    "rich>=13.7.0,<14",
+    "prompt_toolkit>=3.0.43,<4",
+    "textual>=0.80.0,<1",
+    "pyyaml>=6.0,<7",
+]
+
+[project.optional-dependencies]
+web = [
+    "playwright>=1.49.0,<2",
+]
+dev = [
+    "pytest>=8.0,<9",
+]
+# Full local agent (matches requirements.txt):
+all = [
+    "playwright>=1.49.0,<2",
+]
 
 [project.scripts]
 magent = "main:main"
 
-[project.optional-dependencies]
-dev = ["pytest>=8.0"]
-
-# Runtime deps: requirements.txt (run.bat / CI). After venv exists:
-#   .venv\Scripts\pip install -r requirements.txt
-#   .venv\Scripts\pip install -e .
-# puts magent.exe in .venv\Scripts (activate venv or add that dir to PATH).
+# Runtime pins also in requirements.txt for run.bat / CI.
+#   pip install -r requirements.txt
+#   pip install -e ".[dev]"
 
 [tool.setuptools.packages.find]
 where = ["."]

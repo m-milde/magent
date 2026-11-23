@@ -185,6 +185,15 @@ BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT = True
 SMOKE_GATE_ASK_BEFORE_FIX = True
 # If ask is off: only auto-retry when the user message looks like a fix/theme/visual task.
 SMOKE_GATE_SCOPE_STRICT = True
+# Vite/Next: optional npm run dev Playwright probe (requires FULL/shell). Off by default.
+BUILTIN_WEB_SMOKE_DEV_SERVER = os.environ.get("MAGENT_SMOKE_DEV_SERVER", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+BUILTIN_WEB_SMOKE_DEV_TIMEOUT_SEC = int(os.environ.get("MAGENT_SMOKE_DEV_TIMEOUT_SEC", "50"))
+# JSONL audit beside magent.log (tool calls, confirmations).
+AUDIT_LOG_ENABLED = os.environ.get("MAGENT_AUDIT_LOG", "1").lower() not in ("0", "false", "no")
 
 # Strip Qwen / reasoning-model hidden reasoning blocks from visible output
 THINK_TAG_NAMES = ("think", "redacted_reasoning", "reasoning")

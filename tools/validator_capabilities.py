@@ -93,7 +93,7 @@ def resolve_project_tsc(workspace: Path) -> list[str] | None:
     if caps.tsc:
         return [caps.tsc]
     if caps.npx_tsc:
-        return ["npx", "tsc"]
+        return ["npx", "--no-install", "tsc"]
     return None
 
 
@@ -102,7 +102,7 @@ def resolve_esbuild_argv() -> list[str] | None:
     if caps.esbuild:
         return [caps.esbuild]
     if caps.node and caps.npx_esbuild:
-        return ["npx", "esbuild"]
+        return ["npx", "--no-install", "esbuild"]
     return None
 
 
@@ -146,7 +146,7 @@ def resolve_project_eslint(workspace: Path) -> list[str] | None:
     if caps.eslint:
         return [caps.eslint]
     if caps.npx_eslint:
-        return ["npx", "eslint"]
+        return ["npx", "--no-install", "eslint"]
     return None
 
 

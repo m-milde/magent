@@ -12,7 +12,10 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 | LM HTTP retries + early-cancel `progress` bug | `core/llm_retry.py`, `core/llm_chat.py` |
 | Model prompt profiles (Qwen/Gemma/…) | `core/model_profiles.py` |
 | Relaxed `edit_file` | `EDIT_FILE_RELAXED_MATCH` |
-| Syntax/delivery/… gates extracted | `core/turn_gates.py` (web smoke + verify still in loop) |
+| Syntax/delivery/… gates extracted | `core/turn_gates.py` (+ web smoke + verify) |
+| Project gate profiles (Tier 2) | `core/project_profile.py` — static vs Vite/Next delivery + smoke |
+| `read_file` `next_start_line` + atomic `chmod` preserve | `tools/filesystem.py` |
+| Web smoke / verify in `turn_gates` | `run_web_smoke_gate`, `run_verify_gate` |
 | Missing `index.html` on page tasks | `delivery_gate_issues` |
 | Smoke max-retry → soft complete (not hard error) | `execution_loop` |
 | Auto-analyze on start | **Off** by default (`MAGENT_AUTO_ANALYZE`) |
@@ -65,15 +68,15 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 
 | ID | Item | Why | Effort |
 |----|------|-----|--------|
-| T2-1 | **Project profiles (gates)** | `static-web` / `node-app` / `python` from `package.json`, `vite.config`, etc. — enable delivery HTML rule, smoke, contrast only when profile matches | L |
-| T2-2 | **Web smoke scope** | Skip or dev-server smoke for Vite/Next; optional `npm run dev` probe (FULL) | L |
-| T2-3 | **Contrast / smoke fixtures** | `.card`, `#theme-toggle` optional; config or profile flags | M |
-| T2-4 | **`read_file` pagination** | Head+tail truncation hides middle; add `next_offset` / clearer partial reads | M |
-| T2-5 | **CRLF + file mode on atomic write** | `write_file` vs `edit_file` newline drift; `copymode` after replace | S |
-| T2-6 | **Loop guard softening** | 3rd identical tool call: nudge first, then stop (same `read_file` after failed edit) | S |
-| T2-7 | **FakeLLM / loop harness** | Inject `complete_chat`; test gate retry, cancel, delivery, loop stop | L |
-| T2-8 | **Finish gate extraction** | Move web smoke + verify blocks into `turn_gates.py` | M |
-| T2-9 | **UI protocol test** | Shared signature for `AgentUI` / Textual / Capture / classic | S |
+| T2-1 | **Project profiles (gates)** | **Done** — `core/project_profile.py` | L |
+| T2-2 | **Web smoke scope** | **Done** — static skip + optional `MAGENT_SMOKE_DEV_SERVER=1` (`tools/web_smoke_dev.py`) | L |
+| T2-3 | **Contrast / smoke fixtures** | **Done** — static-web only for `.card` contrast + `#theme-toggle` | M |
+| T2-4 | **`read_file` pagination** | **Done** — `next_start_line` + mid-slice hint | M |
+| T2-5 | **CRLF + file mode on atomic write** | **Done** — `chmod` preserve on replace | S |
+| T2-6 | **Loop guard softening** | **Done** (stability batch) | S |
+| T2-7 | **FakeLLM / loop harness** | **Done** — `tests/harness/` + delivery retry loop test | L |
+| T2-8 | **Finish gate extraction** | **Done** — web smoke + verify in `turn_gates.py` | M |
+| T2-9 | **UI protocol test** | **Done** — `interface/ui_protocol.py` + contract tests | S |
 
 **Acceptance:** Vite task in `loading-anim` doesn’t demand root `index.html`; static Local-AI-Test still gets delivery + smoke; one automated loop test in CI.
 
@@ -83,18 +86,18 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 
 | ID | Item | Notes |
 |----|------|--------|
-| T3-1 | **CI Windows matrix** | `windows-latest` + keep Ubuntu; optional ruff |
-| T3-2 | **Deps: pin + extras** | `[web]` for Playwright; declare Pillow; dev extra with pytest |
-| T3-3 | **Logging + audit** | Rotating log; JSONL tool/confirm events |
-| T3-4 | **Repo cleanup** | Root fixtures, egg-info, archive stale `SUGGESTIONS*.md` |
-| T3-5 | **Docs drift** | SETUP_GUIDE vs `run.bat`; Ctrl+Shift+Q; regen or hand-maintain |
-| T3-6 | **`.local-agent/.gitignore`** | Auto `*` in project workspaces |
-| T3-7 | **Secrets in read/search** | Block or redact `.env*` reads |
-| T3-8 | **Offline npx** | `npx --no-install` / bundle local tsc |
-| T3-9 | **`/undo` turn** | Stack backups per turn |
-| T3-10 | **Project memory paths** | Record `touched_paths` not global backup tail |
-| T3-11 | **Settings import drift** | Read `config.X` at runtime for toggles used in textual_app |
-| T3-12 | **i18n gate heuristics** | Structural gates over English regex (longer term) |
+| T3-1 | **CI Windows matrix** | **Done** — `ubuntu-latest` + `windows-latest` in test workflow |
+| T3-2 | **Deps: pin + extras** | **Done** — `pyproject.toml` pins + `[web]` / `[dev]` extras |
+| T3-3 | **Logging + audit** | **Done** — rotating `magent.log` + JSONL tool audit |
+| T3-4 | **Repo cleanup** | **Done** — `SUGGESTIONS*.md` → `docs/archive/`, `.gitignore` egg-info |
+| T3-5 | **Docs drift** | **Done** — [QUICKSTART.md](QUICKSTART.md) tracks `run.bat` + Ctrl+Shift+Q |
+| T3-6 | **`.local-agent/.gitignore`** | **Done** — `ensure_project_memory` writes `*`; repairs weak files |
+| T3-7 | **Secrets in read/search** | **Done** — `read_file` blocks `.env*` |
+| T3-8 | **Offline npx** | **Done** — `npx --no-install` for tsc/esbuild/eslint |
+| T3-9 | **`/undo` turn** | **Done** — `/undo` + `BackupStore.undo_changes_from` |
+| T3-10 | **Project memory paths** | **Done** — `last_turn_touched` in history |
+| T3-11 | **Settings import drift** | **Done** — `textual_app` reads `config` at use time |
+| T3-12 | **i18n gate heuristics** | **Done** — `core/intent_signals.py` (paths, HTML/DOM snippets, EN+EU+BG cues) |
 
 ---
 

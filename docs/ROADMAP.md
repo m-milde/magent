@@ -29,6 +29,11 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **Missing index.html delivery** | Page tasks cannot pass on css/js only |
 | **Experimental strict tools** | `MAGENT_LLM_JSON_TOOLS=0` default — see [EXPERIMENTAL_LLM.md](EXPERIMENTAL_LLM.md) |
 | **Stability batch (Nov 2026)** | Vision-required default off, context sizing, syntax lint FP fixes, pytest CI, resume safety, OpenAI max_retries=0, think-strip on persist, git commit dirs, `.local-agent/.gitignore` |
+| **Tier 2 profiles + gates** | `core/project_profile.py` (static vs Vite), smoke scope/contrast, `read_file` `next_start_line`, web smoke/verify in `turn_gates.py` |
+| **Tier 2 leftovers** | `MAGENT_SMOKE_DEV_SERVER`, FakeLLM harness, UI protocol tests |
+| **Tier 3 hygiene (partial)** | Windows CI, pinned `pyproject` extras, rotating audit logs, archive suggestions, `.env` read block |
+| **Tier 3 batch 2** | `/undo`, project memory touched paths, offline npx, QUICKSTART.md, textual runtime config |
+| **i18n gate intents** | `core/intent_signals.py` — paths, HTML/DOM snippets, multilingual edit/page/fix cues |
 
 ## Next (planned)
 
@@ -38,8 +43,8 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 |------|--------|
 | **0** | Classic UI crash, vision-required default, pytest CI, resume/read-only |
 | **1** | Syntax false positives, 8k context sizing, think-strip, git_commit safety |
-| **2** | Project gate profiles (static vs Vite/Next), smoke scope, FakeLLM tests |
-| **3** | Windows CI, pinned deps, logging, repo/docs cleanup |
+| **2** | Complete |
+| **3** | Complete (incl. `intent_signals` i18n gates); optional: persist `/undo` across resume |
 
 ## Later (deferred on purpose)
 

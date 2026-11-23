@@ -406,7 +406,7 @@ class TextualAgentUI:
             f"[{c}]/attach[/]  [{c}]/model[/]  [{c}]/workspace[/]  [{c}]/permissions[/]\n"
             f"[{c}]/clear[/]  [{c}]/new[/]  [{c}]/sessions[/]  [{c}]/resume[/]  "
             f"[{c}]/history[/]\n"
-            f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/memory[/]  "
+            f"[{c}]/diff[/]  [{c}]/rollback[/]  [{c}]/undo[/]  [{c}]/memory[/]  "
             f"[{c}]/project[/]  [{c}]/project analyze[/]\n"
             f"[{c}]/exit[/]\n\n"
             f"[{d}]Copy: transcript → drag → Ctrl+C (Ctrl+Shift+A = all). "

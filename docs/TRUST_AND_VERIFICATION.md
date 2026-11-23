@@ -24,6 +24,17 @@ Settings in `config.py`:
 
 After a failed gate with exhausted retries, the UI reports an **error**; files may still be broken—inspect them in your editor.
 
+### Delivery & work-claim intents (`core/intent_signals.py`)
+
+Trust gates infer user intent from **structure first**, then text:
+
+- **Paths** — `index.html`, `css/foo.css` in the message (any language).
+- **Markup** — HTML tags, `class=` / `id=`, CSS selectors like `.card` (not confused with `file.ext`).
+- **Read vs edit** — explain/review verbs (EN + DE/FR/ES/BG) and pure `?` questions without edit cues.
+- **Page delivery** — i18n “page” words + edit cues trigger `index.html` delivery rules where profiles allow it.
+
+English-only regex in `core/turn_integrity.py` remains as a fallback for edge cases.
+
 ---
 
 ## Implemented: Phase B — validators + universal lint

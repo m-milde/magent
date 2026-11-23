@@ -9,6 +9,8 @@ import hashlib
 import re
 from pathlib import Path, PurePosixPath
 
+from core import intent_signals
+from core.project_profile import delivery_requires_index_html
 from tools.verification import syntax_check_path
 
 _WEB_SURFACE_SUFFIX = frozenset({".html", ".htm", ".css", ".scss"})
@@ -53,26 +55,20 @@ def paths_mentioned(text: str, *, workspace: Path | None = None) -> set[str]:
 
 
 def user_fix_intent(user_text: str) -> bool:
-    return bool(_FIX_INTENT.search(user_text))
+    return intent_signals.user_fix_intent(user_text) or bool(_FIX_INTENT.search(user_text))
 
 
-def user_explore_read_intent(user_text: str) -> bool:
+def user_explore_read_intent(user_text: str, workspace: Path | None = None) -> bool:
     """User asked to read/explain the project — mentioning paths in the reply is expected."""
     if not user_text or user_fix_intent(user_text):
         return False
+    if intent_signals.user_read_only_intent(user_text, workspace):
+        return True
     return bool(_HTML_READ_ONLY.search(user_text)) and not bool(_HTML_EDIT_VERB.search(user_text))
 
 
-_VISUAL_QA = re.compile(
-    r"(?i)\b("
-    r"smoke|contrast|accessib|a11y|wcag|theme|dark mode|visual|"
-    r"color|colour|readable|legib"
-    r")\b"
-)
-
-
 def user_visual_qa_intent(user_text: str) -> bool:
-    return bool(_VISUAL_QA.search(user_text))
+    return intent_signals.user_visual_qa_intent(user_text)
 
 
 def touched_includes_web_surface(paths: set[str] | list[str] | None) -> bool:
@@ -244,9 +240,11 @@ def user_expects_named_file_edits(user_text: str, workspace: Path) -> bool:
     """Edit intent on concrete paths the user named (.html, .css, .js, …)."""
     if not user_text:
         return False
-    if _HTML_READ_ONLY.search(user_text) and not _HTML_EDIT_VERB.search(user_text):
+    if intent_signals.user_read_only_intent(user_text, workspace):
         return False
-    return bool(_HTML_EDIT_VERB.search(user_text) and user_named_file_paths(user_text, workspace))
+    if not intent_signals.user_has_edit_intent(user_text, workspace):
+        return False
+    return bool(user_named_file_paths(user_text, workspace))
 
 
 def html_paths_referenced_in_user_message(user_text: str) -> set[str]:
@@ -266,6 +264,8 @@ def html_paths_referenced_in_user_message(user_text: str) -> set[str]:
 
 def user_expects_entry_html_edit(user_text: str) -> bool:
     """Default entry page (index.html) when the task sounds like markup, not a component list."""
+    if intent_signals.user_expects_entry_page_delivery(user_text):
+        return True
     if not user_text:
         return False
     named = html_paths_referenced_in_user_message(user_text)
@@ -282,8 +282,15 @@ def user_expects_entry_html_edit(user_text: str) -> bool:
     )
 
 
-def user_expects_html_file_edits(user_text: str) -> bool:
+def user_expects_html_file_edits(user_text: str, workspace: Path | None = None) -> bool:
     """True when the user likely wants a live .html file changed (not read-only QA)."""
+    if intent_signals.user_read_only_intent(user_text, workspace):
+        return False
+    if workspace is not None:
+        if intent_signals.user_expects_html_delivery(user_text, workspace):
+            return True
+    elif intent_signals.user_expects_html_delivery(user_text):
+        return True
     if not user_text:
         return False
     scrub = _user_text_for_markup_intent(user_text)
@@ -363,7 +370,7 @@ def delivery_gate_issues(
 
     norm_touched = _touched_norm(touched_paths)
     needs_entry = user_expects_entry_html_edit(user_text)
-    needs_named_html = user_expects_html_file_edits(user_text)
+    needs_named_html = user_expects_html_file_edits(user_text, workspace)
     needs_named_files = user_expects_named_file_edits(user_text, workspace)
 
     if (needs_named_html or needs_named_files) and norm_touched:
@@ -385,9 +392,13 @@ def delivery_gate_issues(
 
     named_html = html_paths_referenced_in_user_message(user_text)
     requires_index = needs_entry or (
-        _HTML_EDIT_VERB.search(user_text or "")
+        intent_signals.user_has_edit_intent(user_text or "", workspace)
         and any(Path(p).name.lower() == "index.html" for p in named_html)
     )
+    if requires_index and not delivery_requires_index_html(
+        workspace, requires_entry=True, user_text=user_text
+    ):
+        requires_index = False
     if requires_index and norm_touched and not _touch_matches(index_rel, norm_touched):
         only_assets = all(Path(p).suffix.lower() in _WEB_STYLE_SUFFIX for p in norm_touched)
         any_html_touched = any(Path(p).suffix.lower() in (".html", ".htm") for p in norm_touched)
@@ -404,16 +415,9 @@ def delivery_gate_issues(
                     f"Create {index_rel} with write_file (link css/js), then validate_syntax."
                 )
 
-    for rel in sorted(named_html):
-        norm = rel.replace("\\", "/")
-        if norm.lower() == index_rel.lower():
-            continue
-        if (workspace / norm).is_file():
-            continue
-        if not _HTML_EDIT_VERB.search(user_text or ""):
-            continue
-        if _touch_matches(norm, norm_touched):
-            continue
+    for norm in intent_signals.user_requests_missing_html_path(
+        user_text, workspace, norm_touched
+    ):
         issues.append(
             f"User asked to create or edit {norm} but it is still missing — "
             f"use write_file on {norm}, not only assets."
