@@ -25,7 +25,7 @@ Fully local coding agent: **LM Studio → tools → your project files**. No clo
 
 ## Quick start
 
-Use a **path without spaces** (e.g. `E:\work\magent`). Old install `Local agent`? Close the IDE, run `rename-to-magent.ps1`, then reopen the `magent` folder.
+Use a **path without spaces** (e.g. `C:\tools\magent`).
 
 ```powershell
 git clone https://github.com/mmilde-tech/magent.git
@@ -47,11 +47,11 @@ pip install -r requirements.txt
 Open a **new** terminal. Then:
 
 ```powershell
-magent -w "E:\path\to\your\project"
-magent --no-analyze -w "E:\work\loading-anim"
+magent -w "C:\path\to\your\project"
+magent --no-analyze -w "C:\path\to\another\project"
 ```
 
-This adds `E:\work\magent` to your **user** `PATH` and uses `magent.cmd` (same as `run.bat`).
+This adds the mAgent folder to your **user** `PATH` and uses `magent.cmd` (same as `run.bat`).
 
 **Alternative (venv only):** after `pip install -r requirements.txt`:
 
@@ -60,7 +60,7 @@ This adds `E:\work\magent` to your **user** `PATH` and uses `magent.cmd` (same a
 ```powershell
 .\.venv\Scripts\pip install -e .
 .\.venv\Scripts\activate
-magent -w "E:\path\to\project"
+magent -w "C:\path\to\project"
 ```
 
 | Flag | Effect |

@@ -13,7 +13,7 @@ mAgent is **standalone**: browser checks use **Playwright installed in the mAgen
 ## One-time setup (mAgent folder only)
 
 ```powershell
-cd E:\work\magent
+cd C:\tools\magent
 .\.venv\Scripts\pip install -r requirements.txt
 .\.venv\Scripts\python -m playwright install chromium
 ```

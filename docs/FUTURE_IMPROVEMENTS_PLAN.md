@@ -1,6 +1,6 @@
 # mAgent — future improvements plan (from Claude review + current state)
 
-Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, Nov 2026), cross-checked against this repo.  
+Source: [`Claude-suggestions.txt`](archive/Claude-suggestions.txt) (static review, Nov 2026), cross-checked against this repo.  
 **Philosophy to keep:** prove changes on disk; gates over model prose; local-first on 4 GB GPUs.
 
 ---
@@ -38,7 +38,7 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 | T0-2 | **Default `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = False`** | Docs use Qwen text models; current default forces vision failure + modal every web edit | S |
 | T0-3 | **CI: pytest** | Several tests use `tmp_path` / pytest — unittest discover skips them | S |
 | T0-4 | **Resume + `--read-only`** | Stored session can override CLI read-only → accidental FULL | S |
-| T0-5 | **Smoke complete UX** | Done; verify with one Local-AI-Test run | — |
+| T0-5 | **Smoke complete UX** | Done; verify with one static-site test run | — |
 
 **Acceptance:** `unittest` + `pytest` green; classic + textual start; one full edit turn completes without `Unexpected agent error`; HTML edit with Qwen no vision wall.
 
@@ -78,7 +78,7 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 | T2-8 | **Finish gate extraction** | **Done** — web smoke + verify in `turn_gates.py` | M |
 | T2-9 | **UI protocol test** | **Done** — `interface/ui_protocol.py` + contract tests | S |
 
-**Acceptance:** Vite task in `loading-anim` doesn’t demand root `index.html`; static Local-AI-Test still gets delivery + smoke; one automated loop test in CI.
+**Acceptance:** Vite task in a Vite project doesn’t demand root `index.html`; a static site still gets delivery + smoke; one automated loop test in CI.
 
 ---
 
@@ -132,7 +132,7 @@ gantt
     CI Windows + deps + docs              :t3, after t2, 7d
 ```
 
-**Your immediate focus (Local-AI-Test, 4 GB, Qwen):** Tier 0 + T1-2 + T2-1 (static profile explicit) + T0-2.
+**Your immediate focus (static site, 4 GB, Qwen):** Tier 0 + T1-2 + T2-1 (static profile explicit) + T0-2.
 
 ---
 
@@ -140,7 +140,7 @@ gantt
 
 1. Pick a tier; implement top to bottom within the tier.  
 2. Update [ROADMAP.md](ROADMAP.md) “Done” when a tier item ships.  
-3. Re-read `Claude-suggestions.txt` only for detail on a specific bullet — some claims are stale (see “Already done” table).
+3. Re-read `archive/Claude-suggestions.txt` only for detail on a specific bullet — some claims are stale (see “Already done” table).
 
 ---
 
@@ -148,5 +148,5 @@ gantt
 
 - [ ] Edit turn completes (no `DeliveryGateReport` error) — **fixed in code; restart mAgent**
 - [ ] `python -m pytest tests/` (after T0-3)
-- [ ] `run.bat` from `E:\work\Local-AI-Test` — UI without analyze
+- [ ] `run.bat` from a static-site project folder — UI without analyze
 - [ ] Design-system prompt → `index.html` + smoke Allow/Deny with themed modal

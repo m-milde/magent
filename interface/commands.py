@@ -239,11 +239,21 @@ def handle_slash_command(
             session.refresh_system_prompt()
             ui.status(f"Analysis done. Manifests: {', '.join(result.get('manifests', [])) or 'none'}")
             return CommandResult(True)
+        if args and args[0].lower() in ("forget", "clear"):
+            from memory.project_history import clear_turn_history
+
+            removed = clear_turn_history(session.workspace)
+            session.refresh_system_prompt()
+            ui.status(
+                f"Cleared {removed} past task(s) and open threads from project memory "
+                "(manual notes and project analysis kept)."
+            )
+            return CommandResult(True)
         root = ensure_project_memory(session.workspace)
         files = list_memory_files(session.workspace)
         ui.status(f"Project memory: {root}")
         ui.status("Files: " + ", ".join(files))
-        ui.status("Use /project analyze to re-scan.")
+        ui.status("Use /project analyze to re-scan · /project forget to drop past tasks and open threads.")
         return CommandResult(True)
 
     if cmd == "/smoke":

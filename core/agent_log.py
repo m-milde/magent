@@ -12,14 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import config
-from config import APP_DIR
+from config import STATE_DIR
 
 _LOGGER: logging.Logger | None = None
 _AUDIT_LOGGER: logging.Logger | None = None
 
 
 def _logs_dir() -> Path:
-    d = APP_DIR / "logs"
+    d = STATE_DIR / "logs"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from config import APP_DIR, PermissionMode
+from config import STATE_DIR, PermissionMode
 
 
 SESSION_SAVE_FAILED_USER_HINT = (
@@ -25,7 +25,7 @@ SESSION_SAVE_FAILED_USER_HINT = (
 
 
 def _sessions_dir() -> Path:
-    d = APP_DIR / "sessions"
+    d = STATE_DIR / "sessions"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

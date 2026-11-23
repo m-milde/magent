@@ -68,7 +68,7 @@ BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM = True
 One-time Playwright (mAgent folder only):
 
 ```powershell
-cd E:\work\magent
+cd C:\tools\magent
 .\.venv\Scripts\python -m playwright install chromium
 ```
 
@@ -140,7 +140,7 @@ Optional `verify.yaml` — use for **your** checks (e.g. `npm test`). The stock 
 
 ## Session workflow
 
-1. `magent -w "E:\path\to\your-static-site"`
+1. `magent -w "C:\path\to\your-static-site"`
 2. `/doctor` — LM Studio, tool smoke, Chromium
 3. `/model qwen3.5-9b` (or `/model sync` with LM Studio)
 4. Small tasks; **`/clear`** between big unrelated tasks

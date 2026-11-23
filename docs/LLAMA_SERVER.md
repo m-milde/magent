@@ -28,17 +28,17 @@ This is a second way to run mAgent. Instead of LM Studio, mAgent starts the mode
    No NVIDIA graphics card? Download `llama-…-bin-win-vulkan-x64.zip` instead.
 
    Older NVIDIA cards (GTX 10xx, e.g. 1050 Ti) need the **cuda-12.x** files — the **cuda-13** files do not support them. Do **not** take the plain `…-bin-win-cpu-x64.zip`: it never uses the graphics card.
-3. Unzip **both** into the **same** folder, for example `E:\llama`.
+3. Unzip **both** into the **same** folder, for example `C:\llama`.
 4. Check that it works. Open PowerShell and type:
 
    ```powershell
-   E:\llama\llama-server.exe --version
+   C:\llama\llama-server.exe --version
    ```
 
    You should see a version number. Then check that it sees your graphics card:
 
    ```powershell
-   E:\llama\llama-server.exe --list-devices
+   C:\llama\llama-server.exe --list-devices
    ```
 
    It should list `CUDA0` (or `Vulkan0`) with your card's name. `(none)` means you have the CPU-only files — download the CUDA zips again.
@@ -72,7 +72,7 @@ Nothing printed? Open LM Studio → **My Models** to see which folder it uses.
 Run these two lines in PowerShell. Replace the paths with **your** paths from Step 1 and Step 3:
 
 ```powershell
-setx MAGENT_LLAMA_SERVER "E:\llama\llama-server.exe"
+setx MAGENT_LLAMA_SERVER "C:\llama\llama-server.exe"
 setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder-30B-A3B-Instruct-GGUF\Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf"
 ```
 
@@ -83,7 +83,7 @@ Then **close every PowerShell window** and open a new one. Windows only gives ne
 ## Every day
 
 1. Open **one** PowerShell window in your project folder.
-2. Type `magent` (or `E:\work\magent\run.bat -w "E:\path\to\project"`).
+2. Type `magent` (or `C:\tools\magent\run.bat -w "C:\projects\my-site"`).
 3. Wait a few seconds. You will see:
 
    ```
@@ -113,7 +113,7 @@ That is all — no LM Studio, no second window.
 | `llama-server stopped while loading` | mAgent shows the last lines of the log. "out of memory" means the model does not fit — close other programs, or lower the context (see below). |
 | It starts, but answers are very slow | Normal for the first answer. If it stays slow, see "Make it faster" below. |
 | Still uses the old model from LM Studio | You did not open a **new** window after Step 4. Close all PowerShell windows and try again. |
-| Want to read the full server log | Open `E:\work\magent\.local-agent\llama-server.log`. |
+| Want to read the full server log | Open `.local-agent\llama-server.log` inside the mAgent folder, or type `/serverlog` in mAgent. |
 
 ### Make it faster or use less memory
 

@@ -5,14 +5,14 @@ Matches the repo **`run.bat`** launcher and the Textual UI defaults.
 ## Run
 
 ```bat
-cd E:\work\magent
+cd C:\tools\magent
 run.bat
 ```
 
 Or from a project folder (sets `MAGENT_START_DIR` to that folder):
 
 ```bat
-E:\work\magent\run.bat
+C:\tools\magent\run.bat
 ```
 
 `run.bat` creates `.venv`, installs `requirements.txt`, and installs Playwright Chromium once.

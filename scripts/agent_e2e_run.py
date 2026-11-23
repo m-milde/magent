@@ -1,6 +1,6 @@
 # Copyright (c) 2026 M.Milde <m.milde@gmail.com>
-# Headless one-shot mAgent turn for smoke / regression (Local-AI-Test style tasks).
-# Usage: python scripts/agent_e2e_run.py -w "E:\work\Local-AI-Test" "add two more cards..."
+# Headless one-shot mAgent turn for smoke / regression (static-site style tasks).
+# Usage: python scripts/agent_e2e_run.py -w "C:\projects\my-site" "add two more cards..."
 
 from __future__ import annotations
 

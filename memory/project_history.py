@@ -160,6 +160,27 @@ def refresh_north_star(workspace: Path) -> None:
     north.write_text(text, encoding="utf-8")
 
 
+def clear_turn_history(workspace: Path) -> int:
+    """Drop auto-recorded tasks/open threads; keep manual notes. Returns entries removed."""
+    ensure_project_memory(workspace)
+    hist = _history_path(workspace)
+    header, entries = _split_header(hist.read_text(encoding="utf-8", errors="replace"))
+    if entries:
+        hist.write_text(header, encoding="utf-8")
+    north = _north_star_path(workspace)
+    text = north.read_text(encoding="utf-8", errors="replace")
+    if AUTO_START in text and AUTO_END in text:
+        before, rest = text.split(AUTO_START, 1)
+        _, after = rest.split(AUTO_END, 1)
+        auto = (
+            "## Current focus\n_(No turns recorded yet.)_\n\n"
+            "## Recent work\n- Run a task or `/project analyze` to seed memory.\n\n"
+            "## Open threads\n- None.\n"
+        )
+        north.write_text(f"{before.rstrip()}\n\n{AUTO_START}\n{auto}{AUTO_END}{after}", encoding="utf-8")
+    return len(entries)
+
+
 def load_session_continuity(workspace: Path, *, max_chars: int = 3200) -> str:
     """North star + recent history tail for the system prompt."""
     root = project_memory_root(workspace)

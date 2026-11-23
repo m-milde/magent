@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from config import APP_DIR, BACKUP_RETENTION_DIRS
+from config import BACKUP_RETENTION_DIRS, STATE_DIR
 
 CHANGES_LOG = "changes.jsonl"
 
@@ -40,7 +40,7 @@ class BackupStore:
 
     def __post_init__(self) -> None:
         key = _workspace_key(self.workspace)
-        self.root = APP_DIR / "backups" / key
+        self.root = STATE_DIR / "backups" / key
         self.root.mkdir(parents=True, exist_ok=True)
         self._load_changes_log()
 

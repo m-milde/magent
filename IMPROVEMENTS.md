@@ -4,7 +4,7 @@
 > Goal of mAgent: a fully local/offline AI agent using models from LM Studio that can create, read, edit, write, delete and run things in a project.
 > Cursor: work through the tasks below **in order**, one task per commit, and ask before large refactors.
 
-**Recent (Windows batch, macOS deferred):** context trim + LM Studio ctx sizing, `read_file` line ranges, persistent backup log, shell confirm + allowlist, shorter web prompt when no `index.html`, env overrides for LM Studio, core tests + `docs/SHELL_SAFETY.md`. User docs: `README.md`, `SETUP_GUIDE.html` (rebuild via `python _build_setup_guide.py`).
+**Recent (Windows batch, macOS deferred):** context trim + LM Studio ctx sizing, `read_file` line ranges, persistent backup log, shell confirm + allowlist, shorter web prompt when no `index.html`, env overrides for LM Studio, core tests + `docs/SHELL_SAFETY.md`. User docs: `README.md`, `SETUP_GUIDE.html` (edit the HTML directly).
 
 ---
 
@@ -34,7 +34,7 @@
 - [x] Platform shell (`core/shell_runtime.py`), dynamic shell name in prompt/tools, mixed Unix/Windows risky patterns.
 - [ ] Further macOS polish: `run.sh`, setup guide parity, terminal env on macOS.
 - [ ] Add `run.sh` (create `.venv`, install requirements, `playwright install chromium`, run `main.py "$@"`). Keep `run.bat` / `run.ps1`.
-- [ ] Update `README.md` and `_build_setup_guide.py` / `SETUP_GUIDE.html` with macOS/Linux instructions.
+- [ ] Update `README.md` and `SETUP_GUIDE.html` with macOS/Linux instructions.
 - [ ] `core/terminal_env.py` — check that Cursor/VS Code detection works on macOS.
 
 ### Priority 2 — Tests for the core (currently untested)
@@ -87,7 +87,7 @@ Current confirmation is regex-on-text and easy to bypass (`rm -r -f`, `find -del
 - [ ] `core/execution_loop.py` refactor (split modules) — still TODO after more tests.
 - [ ] Add `pyproject.toml` with ruff (lint + format) and pinned/min-max versions in `requirements.txt`.
 - [ ] Add a simple CI (GitHub Actions): install, ruff, unittest.
-- [ ] Repo hygiene: remove `.DS_Store` (already in `.gitignore`), decide between `magent.jpg` and `magent.png`, remove `rename-to-magent.ps1` if no longer needed.
+- [ ] Repo hygiene: remove `.DS_Store` (already in `.gitignore`), decide between `magent.jpg` and `magent.png`. (`rename-to-magent.ps1` removed.)
 - [x] `MAGENT_LM_STUDIO_HOST` / `MAGENT_LM_STUDIO_API_KEY` environment variables.
 
 ### Priority 7 — Licence

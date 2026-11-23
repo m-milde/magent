@@ -7,12 +7,12 @@ Use **`scripts/agent_e2e_run.py`** to drive mAgent like a scripted user: one pro
 - LM Studio running with a **tool-capable** model (e.g. `qwen/qwen3.5-9b` on 4 GB GPU).
 - Project path via **`-w`** (or launch from project folder so `MAGENT_START_DIR` is set).
 
-## Example (Local-AI-Test cards)
+## Example (static site with cards)
 
 ```powershell
-cd E:\work\Local-AI-Test
-python E:\work\magent\scripts\agent_e2e_run.py `
-  -w "E:\work\Local-AI-Test" `
+cd C:\projects\my-site
+python C:\tools\magent\scripts\agent_e2e_run.py `
+  -w "C:\projects\my-site" `
   --model "qwen/qwen3.5-9b" `
   --expect-delta 2 `
   --auto-retry `

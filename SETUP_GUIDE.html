@@ -913,7 +913,7 @@
   <img src="magent.png" alt="mAgent — local LM Studio coding agent" class="hero-logo" width="320" height="86" decoding="async">
   <h1 class="sr-only">mAgent</h1>
 
-  <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs. Works alongside your existing <strong>ComfyUI</strong> image pipeline.</p>
+  <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs.</p>
 
   <div class="flow" aria-label="Agent pipeline">
 
@@ -989,7 +989,7 @@
 
     <h2 class="card-title">What you need</h2>
 
-    <p>Install root on this PC: <code>your-clone/magent</code> (no spaces in the path — e.g. <code>E:\work\magent</code>).</p>
+    <p>Install root on this PC: <code>your-clone/magent</code> (no spaces in the path — e.g. <code>C:\tools\magent</code>).</p>
 
     <div class="tools">
       <div class="tool"><b>Windows 10 / 11</b><small>64-bit · Windows Terminal recommended</small></div>
@@ -997,9 +997,6 @@
       <div class="tool"><b>LM Studio</b><small>Local server on port <code>1234</code></small></div>
       <div class="tool"><b>Tool-capable LLM</b><small>Qwen 2.5 Coder, etc. · Gemma may be weak on tools</small></div>
     </div>
-
-    <h3>How this fits your other local AI</h3>
-    <p class="muted">Your <code>E:\work\mIzIon</code> setup uses LM Studio + ComfyUI for images. <b>mAgent</b> reuses the same LM Studio server pattern but talks to your <b>source projects</b> (websites, apps, scripts) instead of ComfyUI.</p>
 
     <div class="table-wrap">
     <table>
@@ -1018,7 +1015,7 @@
   <section class="card step" id="step-1" data-step="1">
     <h2>1 — Install and start LM Studio</h2>
     <ol>
-      <li>Install <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio</a> if you do not already use it for ComfyUI prompts.</li>
+      <li>Install <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio</a> if you do not have it yet.</li>
       <li>Download a <b>chat</b> model that supports <b>function / tool calling</b> (try Qwen 2.5 Coder 7B or similar).</li>
       <li>Open LM Studio → <b>Local Server</b> tab → start the server (default <code>http://127.0.0.1:1234</code>).</li>
       <li>Load your chosen model in LM Studio so the first agent request is faster.</li>
@@ -1058,10 +1055,10 @@ pip install -r requirements.txt</pre></div>
 
   <section class="card step" id="step-4" data-step="4">
     <h2>4 — Choose a model</h2>
-    <p>List models LM Studio exposes (same idea as <code>gemma_to_comfyui.py --list-llms</code>):</p>
+    <p>List models LM Studio exposes:</p>
     <div class="code"><button type="button" class="copy">Copy</button><pre>curl http://127.0.0.1:1234/v1/models</pre></div>
     <p>At runtime use <code>/model</code> in the agent, or pass <code>-m partial-name</code> when starting:</p>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>python main.py -m qwen -w "E:\work\MyProject"</pre></div>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>python main.py -m qwen -w "C:\projects\my-project"</pre></div>
     <div class="warn"><b>Tool calling required.</b> If the model only chats and never uses tools, switch to a coder model in LM Studio.</div>
   </section>
 
@@ -1072,7 +1069,7 @@ pip install -r requirements.txt</pre></div>
       <li>Run the agent pointing at a real project folder:</li>
     </ol>
     <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
-.\run.bat -w "E:\work\Local-AI-Test"</pre></div>
+.\run.bat -w "C:\projects\my-site"</pre></div>
     <p>Or double-click <code>run.bat</code> after editing the workspace path inside a shortcut.</p>
     <p>On first open, the agent may print <code>Analyzing project memory…</code> and write files under <code>&lt;workspace&gt;\.local-agent\project_memory\</code>.</p>
     <h3>Smoke test</h3>
@@ -1083,7 +1080,7 @@ pip install -r requirements.txt</pre></div>
   <section class="card step" id="step-6" data-step="6">
     <h2>6 — Workspace and project memory</h2>
     <p><b>Workspace</b> = the only directory the agent may modify. Change it with:</p>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>/workspace E:\work\MyWebsite</pre></div>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>/workspace C:\projects\my-website</pre></div>
     <p><b>Project memory</b> (per workspace):</p>
     <ul>
       <li><code>.local-agent/project_memory/overview.md</code> — purpose, stack</li>
@@ -1115,11 +1112,11 @@ pip install -r requirements.txt</pre></div>
     <ol>
       <li>Open <a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noopener">llama.cpp releases ↗</a> and click the newest release.</li>
       <li>Under <b>Assets</b>, download <b>both</b> files: <code>llama-…-bin-win-cuda-12.4-x64.zip</code> and <code>cudart-llama-bin-win-cuda-12.4-x64.zip</code>. No NVIDIA card? Take <code>llama-…-bin-win-vulkan-x64.zip</code> instead.</li>
-      <li>Unzip <b>both</b> into the <b>same</b> folder, for example <code>E:\llama</code>.</li>
+      <li>Unzip <b>both</b> into the <b>same</b> folder, for example <code>C:\llama</code>.</li>
       <li>Check that it works and sees your graphics card:</li>
     </ol>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>E:\llama\llama-server.exe --version
-E:\llama\llama-server.exe --list-devices</pre></div>
+    <div class="code"><button type="button" class="copy">Copy</button><pre>C:\llama\llama-server.exe --version
+C:\llama\llama-server.exe --list-devices</pre></div>
     <div class="warn">The device list should show <code>CUDA0</code> with your card's name. <code>(none)</code> means you have the CPU-only files — the model then never uses the graphics card. Older cards (GTX 10xx such as 1050 Ti) need the <b>cuda-12.x</b> zips, not cuda-13.</div>
 
     <h3>Step 2 — Download the model in LM Studio</h3>
@@ -1136,7 +1133,7 @@ E:\llama\llama-server.exe --list-devices</pre></div>
 
     <h3>Step 4 — Tell mAgent where the two files are</h3>
     <p>Replace the paths with <b>your</b> paths from Step 1 and Step 3:</p>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>setx MAGENT_LLAMA_SERVER "E:\llama\llama-server.exe"
+    <div class="code"><button type="button" class="copy">Copy</button><pre>setx MAGENT_LLAMA_SERVER "C:\llama\llama-server.exe"
 setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder-30B-A3B-Instruct-GGUF\Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf"</pre></div>
     <div class="tip">Then <b>close every PowerShell window</b> and open a new one. Windows only gives new windows the new settings.</div>
   </section>
@@ -1145,7 +1142,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
     <h2 class="card-title">Every day</h2>
     <ol>
       <li>Open <b>one</b> PowerShell window in your project folder.</li>
-      <li>Type <code>magent</code> (or <code>E:\work\magent\run.bat -w "E:\path\to\project"</code>).</li>
+      <li>Type <code>magent</code> (or <code>C:\tools\magent\run.bat -w "C:\projects\my-site"</code>).</li>
       <li>Wait a few seconds for <i>Starting llama-server … Loading the model … Model ready.</i></li>
       <li>The sidebar says <b>Connection: llama-server online</b> and the model name contains <b>qwen3-coder</b>.</li>
       <li>While the model works, the status bar shows <b>Reading prompt 45%</b> (it is reading your task), then <b>tokens out · tok/s</b> (it is writing). When it finishes, a line shows the exact speeds. Type <code>/serverlog</code> to see the server's own log, even while it is busy.</li>
@@ -1162,7 +1159,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
       <tr><td><code>Model file not found</code></td><td>Wrong model path, or the model was deleted in LM Studio. Redo Step 3 and 4.</td></tr>
       <tr><td><code>llama-server stopped while loading</code></td><td>mAgent shows the last log lines. "out of memory" = the model does not fit. Close other programs or lower <code>-c</code> (below).</td></tr>
       <tr><td>Still uses the old LM Studio model</td><td>You did not open a <b>new</b> window after Step 4.</td></tr>
-      <tr><td>Want the full server log</td><td><code>E:\work\magent\.local-agent\llama-server.log</code></td></tr>
+      <tr><td>Want the full server log</td><td><code>.local-agent\llama-server.log</code> inside the mAgent folder</td></tr>
     </table></div>
 
     <h3>Make it faster or use less memory</h3>
@@ -1191,7 +1188,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
       <li>Use <code>/permissions</code> to cycle modes before asking for shell commands.</li>
       <li><code>Ctrl+Q</code> quit (Textual UI) · session auto-saves under <code>sessions\</code>.</li>
     </ol>
-    <div class="code"><button type="button" class="copy">Copy</button><pre>.\run.bat -w "E:\work\MySite"
+    <div class="code"><button type="button" class="copy">Copy</button><pre>.\run.bat -w "C:\projects\my-site"
 python main.py --resume abc123def456</pre></div>
   </div>
 
@@ -1264,7 +1261,7 @@ Run npm run build and report errors.</pre></div>
       <li>Dev vs production · global vs project scope</li>
     </ul>
     <p>Approve with <b>Allow</b> (Textual) or <code>y</code> (classic). Deny stops the tool without breaking the session.</p>
-    <div class="note">ComfyUI’s Python is separate (<code>Visual generator\python_embeded</code>). Install Python packages for <b>your app project</b> inside that project’s venv, not inside Comfy’s embed unless you know why.</div>
+    <div class="note">Install Python packages for <b>your app project</b> inside that project’s own venv, not into mAgent’s <code>.venv</code> or another tool’s embedded Python.</div>
   </div>
 
   <h2 class="section-title" id="sessions">Sessions and rollback</h2>
@@ -1324,7 +1321,6 @@ Run npm run build and report errors.</pre></div>
       <tr><td>Wrong project edited</td><td>Check sidebar workspace · <code>/workspace</code> · restart with <code>-w</code>.</td></tr>
       <tr><td>Resume session surprises you</td><td>Agent re-reads disk on resume; use <code>/diff</code> before continuing destructive work.</td></tr>
     </table></div>
-    <p class="muted">Spec reference: <code>E:\work\Local-AI-Test\local-llm-code-tool.txt</code> · ComfyUI guide: <code>E:\work\mIzIon\SETUP_GUIDE.html</code></p>
   </div>
 
 
@@ -1336,9 +1332,7 @@ Run npm run build and report errors.</pre></div>
 
   mAgent · LM Studio · November 2026 ·
 
-  <a href="README.md">README.md</a> ·
-
-  <a href="file:///E:/work/Visual%20generator/SETUP_GUIDE.html">ComfyUI setup guide</a>
+  <a href="README.md">README.md</a>
 
 </footer>
 

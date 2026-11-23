@@ -14,6 +14,8 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 AGENT_STATE_DIR = APP_DIR / ".local-agent"
+# sessions/, backups/, logs/ — tests point this at a temp dir (tests/conftest.py).
+STATE_DIR = Path(os.environ["MAGENT_STATE_DIR"]) if os.environ.get("MAGENT_STATE_DIR") else APP_DIR
 
 # Optional llama.cpp server that mAgent starts itself (one terminal, no LM Studio).
 LLAMA_SERVER_EXE = os.environ.get("MAGENT_LLAMA_SERVER", "").strip().strip('"')
@@ -232,5 +234,5 @@ class AppConfig:
 
 def ensure_dirs() -> None:
     for name in ("logs", "sessions", "backups"):
-        (APP_DIR / name).mkdir(parents=True, exist_ok=True)
+        (STATE_DIR / name).mkdir(parents=True, exist_ok=True)
     AGENT_STATE_DIR.mkdir(parents=True, exist_ok=True)

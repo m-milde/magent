@@ -425,6 +425,7 @@ class AgentUI:
 | `/memory` | Global + project memory |
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
+| `/project forget` | Drop past tasks + open threads from memory (keeps manual notes) |
 | `/doctor` | Health: LM Studio, workspace, verify.yaml, toolchain |
 | `/serverlog [N]` | Last N lines of the llama-server log (default 30) |
 | `/smoke` | Built-in headless browser smoke (mAgent Playwright; not npm) |
