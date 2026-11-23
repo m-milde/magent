@@ -29,16 +29,27 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **Missing index.html delivery** | Page tasks cannot pass on css/js only |
 | **Experimental strict tools** | `MAGENT_LLM_JSON_TOOLS=0` default — see [EXPERIMENTAL_LLM.md](EXPERIMENTAL_LLM.md) |
 
-## Next (not in this batch — intentional)
+## Next (planned)
+
+**Full prioritized plan:** [FUTURE_IMPROVEMENTS_PLAN.md](FUTURE_IMPROVEMENTS_PLAN.md) (from Claude review + repo audit).
+
+| Tier | Focus |
+|------|--------|
+| **0** | Classic UI crash, vision-required default, pytest CI, resume/read-only |
+| **1** | Syntax false positives, 8k context sizing, think-strip, git_commit safety |
+| **2** | Project gate profiles (static vs Vite/Next), smoke scope, FakeLLM tests |
+| **3** | Windows CI, pinned deps, logging, repo/docs cleanup |
+
+## Later (deferred on purpose)
 
 | Item | Why deferred |
 |------|----------------|
-| Optional cloud fallback | Needs API keys, billing, security review |
+| Optional cloud fallback | API keys, billing, security review |
 | VS Code / Cursor extension | Separate repo, large surface |
-| Local embeddings index | VRAM + dependency weight on 4 GB |
-| Full IDE-style diff viewer | Basic preview done via `MAGENT_EDIT_PREVIEW` |
-| Session replay export | Nice-to-have after status v2 stabilizes |
-| Planner → executor split | Two-model flow; needs UX design |
+| Local embeddings index | VRAM on 4 GB |
+| Full IDE-style diff viewer | Basic preview via `MAGENT_EDIT_PREVIEW` |
+| Session replay export | After loop tests exist |
+| Planner → executor split | UX design |
 
 ## Principles
 

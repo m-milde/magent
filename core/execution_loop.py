@@ -38,7 +38,11 @@ from core.read_before_edit import (
     read_before_edit_block_reason,
     record_path_read,
 )
-from core.turn_completion import TurnTrustReport, assistant_disk_path_crosscheck
+from core.turn_completion import (
+    DeliveryGateReport,
+    TurnTrustReport,
+    assistant_disk_path_crosscheck,
+)
 from core.turn_gates import (
     DeliveryGateCounters,
     ReadBeforeEditGateCounters,
@@ -983,18 +987,20 @@ class AgentSession:
                             )
                             self.trim_messages(ui)
                             continue
-                        if user_fix and web_smoke_gate_retries >= WEB_SMOKE_GATE_MAX_RETRIES:
-                            self.persist(last_user_preview=user_text)
-                            return AgentRunResult(
-                                False,
-                                assistant_text=final_text,
-                                iterations=iteration,
-                                error=(
-                                    "Built-in browser smoke still failing after "
-                                    f"{WEB_SMOKE_GATE_MAX_RETRIES} retries. Run /doctor in mAgent."
-                                ),
+                        elif (
+                            user_fix
+                            and web_smoke_gate_retries >= WEB_SMOKE_GATE_MAX_RETRIES
+                        ):
+                            turn_trust.web_smoke = "failed"
+                            ui.status(
+                                "Browser smoke still failing after "
+                                f"{WEB_SMOKE_GATE_MAX_RETRIES} fix loops — "
+                                "completing turn; your edits are on disk. Run /smoke or tweak CSS."
                             )
-                        if not user_fix:
+                            ui.activity_note(
+                                "Web smoke max retries — turn will finish (not a hard stop)."
+                            )
+                        elif not user_fix:
                             ui.status(
                                 "Task finished — browser issues left for later (/smoke)."
                             )
@@ -1002,6 +1008,8 @@ class AgentSession:
                         turn_trust.web_smoke = "passed"
                     elif web_smoke.skipped:
                         turn_trust.web_smoke = "skipped"
+                    elif not web_smoke.passed and turn_trust.web_smoke != "failed":
+                        turn_trust.web_smoke = "failed"
 
                 if config.VERIFY_GATE_ENABLED and touched_paths:
                     verify_perm = self.permission

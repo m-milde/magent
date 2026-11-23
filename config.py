@@ -84,7 +84,12 @@ PROMPT_BUSY_CHOICE_DIALOG = True
 TEXTUAL_SIDEBAR_WIDTH = 40
 TEXTUAL_SIDEBAR_WIDTH_MIN = 24
 TEXTUAL_SIDEBAR_WIDTH_MAX = 76
-AUTO_ANALYZE_ON_START = True
+# Off by default — bootstrap shows the UI immediately; use /project analyze or run.bat --analyze.
+AUTO_ANALYZE_ON_START = os.environ.get("MAGENT_AUTO_ANALYZE", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 # Warn in status bar when streaming write_file tool JSON exceeds this many chars (0 = off).
 WRITE_FILE_STREAM_WARN_CHARS = int(os.environ.get("MAGENT_WRITE_FILE_STREAM_WARN_CHARS", "12000"))

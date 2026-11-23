@@ -236,33 +236,84 @@ class PassiveCommandScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
+_DIALOG_SHELL = """
+    height: auto;
+    max-height: 75%;
+    width: 90%;
+    max-width: 88;
+    border: solid #3f3f46;
+    background: #27272a;
+    padding: 1 2 1 2;
+    layout: vertical;
+    align: left top;
+"""
+
+_MODAL_ACTION_ROW = """
+    width: 100%;
+    height: auto;
+    align: center middle;
+    margin: 1 0 0 0;
+    padding: 0;
+"""
+
+_MODAL_ACTION_BTN = """
+    height: auto;
+    min-height: 1;
+    min-width: 10;
+    width: auto;
+    padding: 0 2;
+    margin: 0 1 0 0;
+    border: solid #52525b;
+    background: #3f3f46;
+    color: #e4e4e7;
+
+    &:hover {
+        background: #52525b;
+        color: #fafafa;
+    }
+
+    &.-primary {
+        background: #5c6f94;
+        border: solid #6b7fa8;
+        color: #f4f4f5;
+    }
+
+    &.-primary:hover {
+        background: #8b9dc3;
+        border: solid #8b9dc3;
+        color: #09090b;
+    }
+
+    &.-muted:last-child {
+        margin-right: 0;
+    }
+"""
+
+
 class BusyPromptScreen(ModalScreen[str]):
     """User choice when submitting while a turn is in progress."""
 
-    CSS = """
-    BusyPromptScreen {
+    CSS = f"""
+    BusyPromptScreen {{
         align: center middle;
         background: rgba(0,0,0,0.6);
-    }
-    #busy-prompt-dialog {
-        width: 90%;
-        max-width: 88;
-        max-height: 75%;
-        border: none;
-        background: #27272a;
-        padding: 1 2;
-    }
-    #busy-prompt-preview {
+    }}
+    #busy-prompt-dialog {{
+        {_DIALOG_SHELL}
+    }}
+    #busy-prompt-preview {{
         height: auto;
         max-height: 12;
         overflow-y: auto;
         margin: 1 0;
         color: #e4e4e7;
-    }
-    #busy-prompt-buttons {
-        height: 3;
-        align: center middle;
-    }
+    }}
+    #busy-prompt-buttons {{
+        {_MODAL_ACTION_ROW}
+    }}
+    #busy-prompt-buttons Button {{
+        {_MODAL_ACTION_BTN}
+    }}
     """
 
     def __init__(self, preview: str, *, queue_enabled: bool) -> None:
@@ -271,7 +322,7 @@ class BusyPromptScreen(ModalScreen[str]):
         self._queue_enabled = queue_enabled
 
     def compose(self) -> ComposeResult:
-        with Container(id="busy-prompt-dialog"):
+        with Vertical(id="busy-prompt-dialog"):
             yield Static("[bold]mAgent is working[/]", id="busy-prompt-title")
             yield Static(
                 "Run this prompt now (stops the current task) or add it to the queue?",
@@ -279,10 +330,14 @@ class BusyPromptScreen(ModalScreen[str]):
             )
             yield Static(self._preview, id="busy-prompt-preview", markup=False)
             with Horizontal(id="busy-prompt-buttons"):
-                yield Button("Run now", variant="warning", id="interrupt")
+                yield Button(
+                    "Run now",
+                    id="interrupt",
+                    classes="-primary",
+                )
                 if self._queue_enabled:
-                    yield Button("Add to queue", variant="primary", id="queue")
-                yield Button("Cancel", variant="default", id="cancel")
+                    yield Button("Add to queue", id="queue", classes="-primary")
+                yield Button("Cancel", id="cancel", classes="-muted")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         bid = event.button.id or "cancel"
@@ -292,30 +347,32 @@ class BusyPromptScreen(ModalScreen[str]):
 
 
 class ConfirmScreen(ModalScreen[bool]):
-    CSS = """
-    ConfirmScreen {
+    CSS = f"""
+    ConfirmScreen {{
         align: center middle;
         background: rgba(0,0,0,0.6);
-    }
-    #confirm-dialog {
-        width: 90%;
-        max-width: 88;
-        max-height: 75%;
-        border: none;
-        background: #27272a;
-        padding: 1 2;
-    }
-    #confirm-body {
+    }}
+    #confirm-dialog {{
+        {_DIALOG_SHELL}
+    }}
+    #confirm-title {{
+        height: auto;
+        margin: 0 0 1 0;
+        color: #e4e4e7;
+    }}
+    #confirm-body {{
         height: auto;
         max-height: 18;
         overflow-y: auto;
-        margin: 1 0;
-        color: #e4e4e7;
-    }
-    #confirm-buttons {
-        height: 3;
-        align: center middle;
-    }
+        margin: 0 0 1 0;
+        color: #d4d4d4;
+    }}
+    #confirm-buttons {{
+        {_MODAL_ACTION_ROW}
+    }}
+    #confirm-buttons Button {{
+        {_MODAL_ACTION_BTN}
+    }}
     """
 
     def __init__(self, title: str, body: str) -> None:
@@ -324,12 +381,12 @@ class ConfirmScreen(ModalScreen[bool]):
         self._body = body
 
     def compose(self) -> ComposeResult:
-        with Container(id="confirm-dialog"):
+        with Vertical(id="confirm-dialog"):
             yield Static(f"[bold]{self._title}[/]", id="confirm-title")
             yield Static(self._body, id="confirm-body", markup=False)
             with Horizontal(id="confirm-buttons"):
-                yield Button("Allow", variant="success", id="allow")
-                yield Button("Deny", variant="error", id="deny")
+                yield Button("Allow", id="allow", classes="-primary")
+                yield Button("Deny", id="deny", classes="-muted")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "allow")

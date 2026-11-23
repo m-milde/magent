@@ -135,6 +135,14 @@ SETTING_REGISTRY: list[SettingSpec] = [
         "Web smoke",
         int_choices=(640, 960, 1280),
     ),
+    SettingSpec(
+        "auto_analyze_start",
+        "AUTO_ANALYZE_ON_START",
+        "bool",
+        "Analyze on start",
+        "LLM",
+        hint="Slow on first open — use /project analyze instead",
+    ),
     # LLM (experimental / local GPU)
     SettingSpec(
         "model_profiles",
