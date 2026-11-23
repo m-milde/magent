@@ -11,15 +11,12 @@ from typing import Any, Callable
 from core.turn_repair import repair_orphan_tool_calls, sanitize_tool_history
 
 from config import (
-    CONTEXT_LIMIT_CHARS,
-    CONTEXT_LIMIT_TOKENS,
-    CONTEXT_RESERVE_TOKENS,
     CONTEXT_STALE_TOOL_MAX_CHARS,
     CONTEXT_TOOL_CALL_ARG_MAX_CHARS,
     CONTEXT_TOOL_RESULT_MAX_CHARS,
     CONTEXT_WARN_RATIO,
-    LLM_MAX_TOKENS,
 )
+from core.llm_limits import effective_context_char_limit
 
 WarnFn = Callable[[str], None] | None
 
@@ -35,24 +32,6 @@ def estimate_message_chars(messages: list[dict[str, Any]]) -> int:
         if m.get("tool_calls"):
             total += len(json.dumps(m["tool_calls"], ensure_ascii=False))
     return total
-
-
-def _tokens_to_chars(tokens: int) -> int:
-    return max(8_000, tokens * 4)
-
-
-def effective_context_char_limit(model_id: str | None = None) -> int:
-    """Best-effort cap from config + LM Studio model context length."""
-    if CONTEXT_LIMIT_TOKENS:
-        return _tokens_to_chars(CONTEXT_LIMIT_TOKENS)
-    from core import lmstudio
-
-    if model_id:
-        ctx = lmstudio.model_context_tokens(model_id)
-        if ctx and ctx > CONTEXT_RESERVE_TOKENS + LLM_MAX_TOKENS:
-            usable = ctx - CONTEXT_RESERVE_TOKENS - LLM_MAX_TOKENS
-            return min(CONTEXT_LIMIT_CHARS, _tokens_to_chars(usable))
-    return CONTEXT_LIMIT_CHARS
 
 
 _INVALID_TOOL_ARGUMENTS = json.dumps(

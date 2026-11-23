@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -73,8 +74,9 @@ def llm_detail(model_id: str) -> LlmInfo | None:
     return None
 
 
+@lru_cache(maxsize=32)
 def model_context_tokens(model_id: str) -> int | None:
-    """Loaded model context length from LM Studio v0 API when available."""
+    """Loaded/active model context length from LM Studio v0 API when available."""
     try:
         data = _get(f"{LM_STUDIO_HOST}/api/v0/models", timeout=3).get("data") or []
     except Exception:
@@ -83,6 +85,8 @@ def model_context_tokens(model_id: str) -> int | None:
         if m.get("id") != model_id:
             continue
         for key in (
+            "loaded_context_length",
+            "loadedContextLength",
             "max_context_length",
             "context_length",
             "n_ctx",

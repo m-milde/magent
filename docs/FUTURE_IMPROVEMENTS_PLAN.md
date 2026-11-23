@@ -18,6 +18,8 @@ Source: [`Claude-suggestions.txt`](../Claude-suggestions.txt) (static review, No
 | Auto-analyze on start | **Off** by default (`MAGENT_AUTO_ANALYZE`) |
 | Modal UI (compact, theme buttons) | `ConfirmScreen` / `BusyPromptScreen` |
 | **P0-1 `DeliveryGateReport` import** | Fixed (was `NameError` on successful edit turns) |
+| Tier 0 (T0-1…T0-4) | Classic UI kwarg, vision default off, pytest CI, resume/read-only |
+| Tier 1 (partial) | Context/max_tokens, syntax FP, think-strip persist, git commit, loop nudge, relaxed edit ambiguity, `core/openai_client` |
 
 ---
 

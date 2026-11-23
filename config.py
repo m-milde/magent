@@ -167,7 +167,10 @@ BUILTIN_WEB_SMOKE_VISION_REVIEW = True
 # If current model is not a VLM, skip vision review instead of failing the turn.
 BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM = True
 # After HTML/CSS edits, block completion when the loaded model cannot run screenshot QA.
-BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = True
+# False by default — text models (Qwen) are not VLMs; see RELIABLE_STATIC_WEB.md.
+BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = os.environ.get(
+    "MAGENT_SMOKE_VISION_REQUIRED", "0"
+).lower() in ("1", "true", "yes")
 # Cap wait for optional smoke vision QA (text models should skip via model_supports_vision).
 BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC = 120
 # Longest side of smoke PNGs sent to the vision model (reduces VRAM/time on small GPUs).

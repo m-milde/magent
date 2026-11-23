@@ -13,19 +13,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openai import OpenAI
-
 import config
 from config import (
-    LLM_TIMEOUT_SEC,
-    LM_STUDIO_API_KEY,
-    LM_STUDIO_BASE_URL,
     MAX_WORK_CLAIM_RETRIES,
     PermissionMode,
     TURN_BUDGET_WARN_RATIO,
     WEB_SMOKE_GATE_MAX_RETRIES,
 )
 from core.llm_chat import complete_chat
+from core.openai_client import create_lm_studio_client
 from core import lmstudio
 from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
 from core.llm_errors import friendly_llm_error
@@ -121,7 +117,8 @@ _DONE_HINT = re.compile(
 
 MAX_AUTO_CONTINUE = 4
 # Third identical tool call in one turn is a loop, not progress.
-MAX_IDENTICAL_TOOL_CALLS = 2
+MAX_IDENTICAL_TOOL_CALLS = 3
+_IDENTICAL_TOOL_NUDGE_AT = 2
 
 def tool_call_signature(name: str, arguments: str) -> str:
     try:
@@ -142,6 +139,23 @@ def _last_assistant_raw(messages: list[dict[str, Any]]) -> str:
             if isinstance(c, str):
                 return c
     return ""
+
+
+def _sanitize_messages_for_persist(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop reasoning blocks from stored assistant text (smaller sessions, less re-sent noise)."""
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if not isinstance(m, dict):
+            continue
+        m2 = dict(m)
+        role = m2.get("role")
+        content = m2.get("content")
+        if role == "assistant" and isinstance(content, str) and content.strip():
+            cleaned = strip_think_blocks(content)
+            if cleaned.strip():
+                m2["content"] = cleaned
+        out.append(m2)
+    return out
 
 
 def assistant_promised_action_without_tools(text: str) -> bool:
@@ -198,11 +212,7 @@ class AgentSession:
     last_turn_trust: TurnTrustReport | None = None
 
     def __post_init__(self) -> None:
-        self.client = OpenAI(
-            base_url=LM_STUDIO_BASE_URL,
-            api_key=LM_STUDIO_API_KEY,
-            timeout=LLM_TIMEOUT_SEC,
-        )
+        self.client = create_lm_studio_client()
         self.cancel_event = threading.Event()
         self.backups = BackupStore(self.workspace)
         self._hydrate_token_totals()
@@ -242,11 +252,7 @@ class AgentSession:
 
     def _ensure_client(self) -> None:
         if self._client_closed:
-            self.client = OpenAI(
-                base_url=LM_STUDIO_BASE_URL,
-                api_key=LM_STUDIO_API_KEY,
-                timeout=LLM_TIMEOUT_SEC,
-            )
+            self.client = create_lm_studio_client()
             self._client_closed = False
         if not self.messages:
             self.refresh_system_prompt()
@@ -393,7 +399,7 @@ class AgentSession:
             self.messages = copy.deepcopy(backup)
             rolled_back = True
 
-        self.session_record.messages = self.messages
+        self.session_record.messages = _sanitize_messages_for_persist(self.messages)
         self.session_record.model_id = self.model_id
         self.session_record.permission = self.permission.value
         self.session_record.modified_files = [
@@ -496,6 +502,7 @@ class AgentSession:
         turn_trust = TurnTrustReport()
         last_tool_signature = ""
         repeat_streak = 0
+        repeat_nudge_sent = False
 
         ui.begin_turn_activity()
         try:
@@ -631,6 +638,19 @@ class AgentSession:
                         else:
                             last_tool_signature = signature
                             repeat_streak = 1
+                            repeat_nudge_sent = False
+                        if repeat_streak == _IDENTICAL_TOOL_NUDGE_AT and not repeat_nudge_sent:
+                            repeat_nudge_sent = True
+                            ui.activity_note(
+                                "Identical tool call repeated — change arguments or finish."
+                            )
+                            push_guidance(
+                                self.messages,
+                                "You called the same tool with the same arguments again. "
+                                "Use a different tool, change arguments after read_file, "
+                                "or finish the task.",
+                            )
+                            self.trim_messages(ui)
                         if identical_tool_call_should_stop(repeat_streak):
                             repeated_name = name
                             result = {

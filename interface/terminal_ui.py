@@ -143,8 +143,11 @@ class AgentUI:
     def end_turn_activity(self) -> None:
         pass
 
-    def llm_wait_start(self, step: int, model_id: str) -> None:
-        self.status(f"LM Studio thinking (step {step}) — {model_id}")
+    def llm_wait_start(
+        self, step: int, model_id: str, *, context_tokens_est: int = 0
+    ) -> None:
+        extra = f" · ctx ~{context_tokens_est // 1000}k tok" if context_tokens_est else ""
+        self.status(f"LM Studio thinking (step {step}) — {model_id}{extra}")
 
     def llm_wait_tick(self, elapsed_sec: int, step: int, model_id: str) -> None:
         self.status(f"Still thinking… {elapsed_sec}s (step {step}, {model_id})")

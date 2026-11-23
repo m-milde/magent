@@ -81,21 +81,27 @@ def tool_git_commit(workspace: Path, message: str, permission: PermissionMode) -
         return {"success": False, "error": "Not a git repository."}
     if not message.strip():
         return {"success": False, "error": "Commit message required."}
-    status = _git(workspace, "status", "--porcelain")
+    status = _git(workspace, "status", "--porcelain", "--untracked-files=all")
     if not (status.stdout or "").strip():
         return {"success": False, "error": "Nothing to commit (clean working tree)."}
     paths: list[str] = []
+    skipped_protected: list[str] = []
     for line in (status.stdout or "").splitlines():
         line = line.rstrip()
         if len(line) < 4:
             continue
         entry = line[3:].strip()
+        if not entry or entry.endswith("/"):
+            continue
         if " -> " in entry:
             entry = entry.split(" -> ", 1)[1].strip()
-        if entry:
-            paths.append(entry)
-    skipped_protected = [p for p in paths if is_protected_workspace_path(p)]
-    paths = [p for p in paths if not is_protected_workspace_path(p)]
+        if entry.endswith("/"):
+            continue
+        if is_protected_workspace_path(entry):
+            if entry not in skipped_protected:
+                skipped_protected.append(entry)
+            continue
+        paths.append(entry)
     if not paths:
         if skipped_protected:
             return {

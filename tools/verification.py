@@ -70,6 +70,8 @@ _BALANCE_EXT = frozenset(
 
 _CSS_PROP = re.compile(r"^[\w-]+\s*:")
 _SEPARATOR = re.compile(r"^[=\-]{3,}\s*$")
+_SKIP_SEPARATOR_EXT = frozenset({".md", ".markdown", ".yaml", ".yml", ".txt"})
+_SKIP_BALANCE_EXT = frozenset({".py", ".json"})
 _MAX_ISSUES = 12
 
 
@@ -245,15 +247,16 @@ def lint_universal(text: str, ext: str) -> list[str]:
     issues: list[str] = []
     if "\x00" in text:
         issues.append("File contains NUL bytes (binary/corruption)")
-    for line_no, raw in enumerate(text.splitlines(), 1):
-        stripped = raw.strip()
-        if _SEPARATOR.match(stripped):
-            issues.append(
-                f"Line {line_no}: markdown-style separator ({stripped[:24]}…) is not valid source"
-            )
-        if len(issues) >= _MAX_ISSUES:
-            return issues
-    if ext in _BALANCE_EXT:
+    if ext not in _SKIP_SEPARATOR_EXT:
+        for line_no, raw in enumerate(text.splitlines(), 1):
+            stripped = raw.strip()
+            if _SEPARATOR.match(stripped):
+                issues.append(
+                    f"Line {line_no}: markdown-style separator ({stripped[:24]}…) is not valid source"
+                )
+            if len(issues) >= _MAX_ISSUES:
+                return issues
+    if ext in _BALANCE_EXT and ext not in _SKIP_BALANCE_EXT:
         issues.extend(_lint_delimiter_balance(text, ext))
     return issues[:_MAX_ISSUES]
 
@@ -395,6 +398,12 @@ def _validate_javascript(target: Path, path: str) -> dict:
     completed = _run_cmd([caps.node, "--check", str(target)])
     if completed.returncode != 0:
         err = (completed.stderr or completed.stdout or "syntax error").strip()
+        low = err.lower()
+        if "cannot use import statement" in low or "unexpected token 'export'" in low:
+            return _validation_unknown(
+                path,
+                "ES module syntax — node --check needs package.json type:module or use .mjs.",
+            )
         return _validation_fail(path, "javascript", err, method="node --check")
     return _validation_ok(path, "javascript", method="node --check")
 
@@ -417,7 +426,6 @@ def _validate_jsx_ts(workspace: Path, target: Path, path: str, *, loader: str) -
                 *argv,
                 str(target),
                 f"--loader:{suffix}={loader}",
-                "--bundle",
                 f"--outfile={outfile}",
             ],
             cwd=workspace,

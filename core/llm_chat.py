@@ -18,11 +18,11 @@ from openai.types.chat.chat_completion_message_tool_call import (
 )
 
 from config import (
-    LLM_MAX_TOKENS,
     LLM_STREAM_INCLUDE_USAGE,
     LLM_TEMPERATURE,
     WRITE_FILE_STREAM_WARN_CHARS,
 )
+from core.llm_limits import effective_llm_max_tokens
 from core.llm_retry import call_with_llm_retries, is_transient_llm_error
 from core.llm_tools_mode import experimental_tool_choice, prepare_chat_tools
 from core.model_profiles import profile_temperature
@@ -114,7 +114,7 @@ def complete_chat(
         "model": model,
         "messages": messages,
         "temperature": LLM_TEMPERATURE,
-        "max_tokens": LLM_MAX_TOKENS,
+        "max_tokens": effective_llm_max_tokens(model),
     }
     tools = prepare_chat_tools(tools)
     if tools:

@@ -14,7 +14,7 @@ license = { text = "See LICENSE file" }
 magent = "main:main"
 
 [project.optional-dependencies]
-dev = []
+dev = ["pytest>=8.0"]
 
 # Runtime deps: requirements.txt (run.bat / CI). After venv exists:
 #   .venv\Scripts\pip install -r requirements.txt

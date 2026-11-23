@@ -114,13 +114,8 @@ def review_smoke_screenshots(
 
     vision_paths = downscale_images_for_vision(paths, max_edge=BUILTIN_WEB_SMOKE_VISION_MAX_EDGE)
     content = build_user_content(_VISION_PROMPT, vision_paths)
-    vclient = OpenAI(
-        base_url=LM_STUDIO_BASE_URL,
-        api_key=LM_STUDIO_API_KEY,
-        timeout=float(BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC),
-    )
     message, err, _progress = complete_chat(
-        vclient,
+        client,
         model=model_id,
         messages=[{"role": "user", "content": content}],
         tools=None,

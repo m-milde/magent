@@ -1,4 +1,4 @@
-name: unittest
+name: test
 
 on:
   push:
@@ -18,7 +18,12 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
 
-      - name: Run unit tests
+      - name: Run unit tests (unittest)
         run: python -m unittest discover -s tests -v
+
+      - name: Run pytest-style tests
+        run: python -m pytest tests/ -q --ignore=tests/golden

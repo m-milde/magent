@@ -89,39 +89,47 @@ def _strip_line(line: str) -> str:
     return line.strip()
 
 
-def _find_relaxed_block(text_n: str, old_n: str) -> tuple[int, int] | None:
-    """Find a multi-line block where stripped lines match (local LLM whitespace drift)."""
+def _count_relaxed_matches(text_n: str, old_n: str) -> list[tuple[int, int]]:
     old_lines = old_n.split("\n")
     file_lines = text_n.split("\n")
+    matches: list[tuple[int, int]] = []
     if not old_lines:
-        return None
+        return matches
     width = len(old_lines)
     if width == 1:
         target = _strip_line(old_lines[0])
         if not target:
-            return None
-        for i, line in enumerate(file_lines):
-            if _strip_line(line) == target:
-                return i, i + 1
+            return matches
         collapsed = re.sub(r"\s+", " ", target)
         for i, line in enumerate(file_lines):
-            if re.sub(r"\s+", " ", line.strip()) == collapsed:
-                return i, i + 1
-        return None
+            if _strip_line(line) == target or re.sub(r"\s+", " ", line.strip()) == collapsed:
+                matches.append((i, i + 1))
+        return matches
     stripped_old = [_strip_line(ln) for ln in old_lines]
     for start in range(0, len(file_lines) - width + 1):
         window = [_strip_line(ln) for ln in file_lines[start : start + width]]
         if window == stripped_old:
-            return start, start + width
+            matches.append((start, start + width))
+    return matches
+
+
+def _find_relaxed_block(text_n: str, old_n: str) -> tuple[int, int] | None:
+    """Find a multi-line block where stripped lines match (local LLM whitespace drift)."""
+    matches = _count_relaxed_matches(text_n, old_n)
+    if len(matches) == 1:
+        return matches[0]
     return None
 
 
 def _apply_relaxed_replace(
     text_n: str, old_n: str, new_n: str
 ) -> tuple[str, str] | None:
-    span = _find_relaxed_block(text_n, old_n)
-    if not span:
+    matches = _count_relaxed_matches(text_n, old_n)
+    if len(matches) > 1:
         return None
+    if len(matches) != 1:
+        return None
+    span = matches[0]
     start, end = span
     lines = text_n.split("\n")
     new_lines = new_n.split("\n")

@@ -39,10 +39,11 @@ class EmptyReplyContinueTests(unittest.TestCase):
             )
         )
 
-    def test_identical_tool_call_stops_on_third(self) -> None:
+    def test_identical_tool_call_stops_after_nudge_budget(self) -> None:
         self.assertFalse(identical_tool_call_should_stop(1))
         self.assertFalse(identical_tool_call_should_stop(2))
-        self.assertTrue(identical_tool_call_should_stop(3))
+        self.assertFalse(identical_tool_call_should_stop(3))
+        self.assertTrue(identical_tool_call_should_stop(4))
 
     def test_tool_signature_ignores_json_spacing(self) -> None:
         a = tool_call_signature("read_file", '{"path": "a"}')

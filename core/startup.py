@@ -76,7 +76,8 @@ def bootstrap(
     workspace = resolve_startup_workspace(args.workspace)
     ensure_project_memory(workspace)
 
-    permission = PermissionMode.READ_ONLY if args.read_only else PermissionMode.EDIT
+    cli_read_only = bool(args.read_only)
+    permission = PermissionMode.READ_ONLY if cli_read_only else PermissionMode.EDIT
     online = lmstudio.is_reachable()
     model_id = lmstudio.pick_model_id(args.model)
     if online and not model_id:
@@ -92,7 +93,15 @@ def bootstrap(
             return None, None, None, None, online, f"Session not found: {args.resume}"
         workspace = Path(session_record.workspace)
         model_id = session_record.model_id or model_id
-        permission = PermissionMode(session_record.permission)
+        if cli_read_only:
+            permission = PermissionMode.READ_ONLY
+        else:
+            stored = PermissionMode(session_record.permission)
+            # Never silently resume into FULL — require explicit /permissions full.
+            if stored == PermissionMode.FULL:
+                permission = PermissionMode.EDIT
+            else:
+                permission = stored
 
     do_analyze = args.analyze or (AUTO_ANALYZE_ON_START and not args.no_analyze and memory_is_stale(workspace))
     if do_analyze:

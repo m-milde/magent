@@ -28,6 +28,7 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **Turn gates module** | Syntax/delivery/… — `core/turn_gates.py` |
 | **Missing index.html delivery** | Page tasks cannot pass on css/js only |
 | **Experimental strict tools** | `MAGENT_LLM_JSON_TOOLS=0` default — see [EXPERIMENTAL_LLM.md](EXPERIMENTAL_LLM.md) |
+| **Stability batch (Nov 2026)** | Vision-required default off, context sizing, syntax lint FP fixes, pytest CI, resume safety, OpenAI max_retries=0, think-strip on persist, git commit dirs, `.local-agent/.gitignore` |
 
 ## Next (planned)
 

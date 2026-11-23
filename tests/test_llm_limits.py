@@ -1,0 +1,22 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from core.llm_limits import effective_context_char_limit, effective_llm_max_tokens
+
+
+class LlmLimitsTests(unittest.TestCase):
+    @patch("core.llm_limits.loaded_context_tokens", return_value=8192)
+    def test_small_ctx_caps_tokens(self, _mock: object) -> None:
+        self.assertLessEqual(effective_llm_max_tokens("qwen/test"), 2048)
+
+    @patch("core.llm_limits.loaded_context_tokens", return_value=8192)
+    def test_char_limit_uses_loaded_ctx(self, _mock: object) -> None:
+        self.assertLess(effective_context_char_limit("qwen/test"), 120_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
