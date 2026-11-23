@@ -61,9 +61,9 @@ def augment_user_text_for_read_turn(user_text: str) -> str:
 WEB_PROJECT_RULES = """
 - End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
-- Do the user's stated task first (e.g. header only) — do not reopen the theme switcher, dark mode, or contrast unless they named it this turn.
+- Do the user's stated task first — do not reopen unrelated areas (theme, contrast, other components) unless they named them this turn.
 - mAgent may run browser smoke at turn end after web file edits; you do not need to call run_web_smoke mid-turn unless the user asked for QA.
-- If smoke reports theme/contrast issues but the user did not ask for theme work, finish their task and mention smoke — do not hijack the turn to fix #theme-toggle.
+- If smoke reports theme/contrast issues but the user did not ask for that work, finish their task and mention smoke — do not hijack the turn.
 - When the user *does* ask for theme/dark mode: if JS adds a class to body, CSS must define that class with real overrides; one body.dark-mode block with explicit background/color tokens.
 """
 

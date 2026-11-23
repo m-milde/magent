@@ -114,8 +114,7 @@ def assistant_text_after_disk_edits(
     if turn_trust.web_smoke == "failed":
         body += (
             "\n\nNote (mAgent): browser smoke still reports issues (see run_web_smoke above). "
-            "Light-mode #theme-toggle contrast often fails as white-on-white — "
-            "set visible color and/or background on #theme-toggle for the default (light) page. "
+            "Fix the selectors smoke listed (often light-mode contrast on buttons/controls). "
             "Try: fix light theme toggle contrast — or /smoke."
         )
     elif turn_trust.web_smoke == "passed":

@@ -62,8 +62,9 @@ from core.turn_guidance import push_guidance
 from core.intent_signals import (
     turn_scope_user_suffix,
     user_read_only_intent,
-    user_task_excludes_theme_work,
+    user_scoped_edit_turn,
     user_visual_qa_intent,
+    user_wants_smoke_driven_fixes,
 )
 from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
@@ -513,14 +514,14 @@ class AgentSession:
 
         read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
         tool_free_turn = self.ask_mode or read_only_turn
-        header_only_turn = user_task_excludes_theme_work(user_text)
+        scoped_edit_turn = user_scoped_edit_turn(user_text, self.workspace)
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
         if read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
-        elif header_only_turn and isinstance(user_content, str):
-            scope = turn_scope_user_suffix(user_text)
+        elif scoped_edit_turn and isinstance(user_content, str):
+            scope = turn_scope_user_suffix(user_text, self.workspace)
             if scope and scope.strip() not in user_content:
                 user_content = user_content.rstrip() + scope
         self.messages.append({"role": "user", "content": user_content})
@@ -528,9 +529,7 @@ class AgentSession:
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
-        include_smoke = not read_only_turn or user_visual_qa_intent(user_text)
-        if header_only_turn and not user_visual_qa_intent(user_text):
-            include_smoke = False
+        include_smoke = user_wants_smoke_driven_fixes(user_text)
         tools = openai_tool_schemas(
             ask_only=read_only_turn,
             include_web_smoke=include_smoke,
@@ -550,9 +549,9 @@ class AgentSession:
             ui.activity_note(
                 "Read/explain request — no file edits this turn (ask for a change to edit)"
             )
-        elif header_only_turn:
+        elif scoped_edit_turn:
             ui.activity_note(
-                "Header/layout scope — theme switcher & smoke off this turn unless you named them"
+                "Task scope — run_web_smoke off until you ask for browser/QA/contrast/theme"
             )
         final_text = ""
         auto_continues = 0
@@ -947,8 +946,8 @@ class AgentSession:
                                                 f"edit_file no_op on {rel}: that block is already on disk. "
                                                 "Do not repeat the same old_string/new_string. If browser "
                                                 "smoke still fails, edit different lines — e.g. :root "
-                                                "CSS variables (--color-*), or #theme-toggle (smoke uses "
-                                                "the id from index.html, not a different class name). "
+                                                "CSS variables (--color-*), or the selector named in "
+                                                "run_web_smoke output (not a different class name). "
                                                 "Then run_web_smoke.",
                                             )
                                         elif "old_string not found" in err:
@@ -970,17 +969,12 @@ class AgentSession:
                                 "Browser smoke: issues found — fix before claiming done."
                             )
                             err_blob = json.dumps(result, ensure_ascii=False).lower()
-                            if (
-                                not header_only_turn
-                                and "theme toggle" in err_blob
-                                and "light" in err_blob
-                            ):
+                            if user_wants_smoke_driven_fixes(user_text) and "contrast" in err_blob:
                                 push_guidance(
                                     self.messages,
-                                    "run_web_smoke failed on LIGHT mode #theme-toggle contrast "
-                                    "(often white text on white button). In linked CSS, set "
-                                    "#theme-toggle { color: …; background: …; } for the default "
-                                    "(non body.dark-mode) page, then run_web_smoke again.",
+                                    "run_web_smoke reported contrast issues for selectors it lists. "
+                                    "Fix computed color/background for the default (light) page state "
+                                    "in the relevant CSS, then run_web_smoke again.",
                                 )
                                 self.trim_messages(ui)
                         ui.tool_result(name, result)
@@ -1299,8 +1293,8 @@ class AgentSession:
                         iterations=max_iters,
                         error=(
                             "Turn used all tool steps while browser smoke still reports issues "
-                            "(e.g. light-mode #theme-toggle contrast). "
-                            "Send: fix #theme-toggle contrast in light mode — or run /smoke and Allow."
+                            "(see run_web_smoke output). "
+                            "Ask explicitly for contrast/theme fixes or run /smoke and Allow."
                         ),
                     )
                 detail = (

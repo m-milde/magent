@@ -84,9 +84,9 @@ def touched_includes_web_surface(paths: set[str] | list[str] | None) -> bool:
 
 def smoke_should_auto_retry(user_text: str) -> bool:
     """True when automatic browser-smoke retry matches what the user asks for."""
-    if user_fix_intent(user_text) or user_visual_qa_intent(user_text):
-        return True
-    return False
+    from core.intent_signals import user_wants_smoke_driven_fixes
+
+    return user_wants_smoke_driven_fixes(user_text)
 
 
 def smoke_vision_skip_blocks_turn(

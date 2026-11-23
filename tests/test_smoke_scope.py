@@ -23,6 +23,10 @@ class SmokeScopeTests(unittest.TestCase):
     def test_fix_intent_retries(self) -> None:
         self.assertTrue(smoke_should_auto_retry("repair the broken theme toggle"))
 
+    def test_generic_fix_without_visual_does_not_auto_smoke(self) -> None:
+        self.assertFalse(smoke_should_auto_retry("fix the page header layout"))
+        self.assertFalse(smoke_should_auto_retry("improve the navigation bar"))
+
     def test_touched_html_triggers_web_surface(self) -> None:
         self.assertTrue(touched_includes_web_surface({"index.html"}))
         self.assertFalse(touched_includes_web_surface({"README.md"}))

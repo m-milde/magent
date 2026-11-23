@@ -30,7 +30,7 @@ _DOM_HINT = re.compile(
 # Supplementary tokens (EN + common EU languages + Cyrillic BG/RU-style edit verbs).
 _I18N_EDIT = re.compile(
     r"(?iu)\b("
-    r"add|remove|delete|change|update|edit|fix|insert|modify|tweak|move|rename|"
+    r"add|remove|delete|change|update|edit|fix|insert|modify|tweak|style|move|rename|"
     r"create|build|write|replace|append|prepend|strip|darken|lighten|adjust|tune|improve|"
     r"hinzu(?:fügen|fugen)|ändere|andere|erstelle|bearbeite|"
     r"agregar|añadir|cambiar|actualizar|crear|modificar|"
@@ -203,35 +203,43 @@ def user_visual_qa_intent(user_text: str) -> bool:
     return bool(_I18N_VISUAL.search(user_text or ""))
 
 
-_TASK_THEME = re.compile(
-    r"(?iu)\b(theme|toggle|dark\s*mode|light\s*mode|contrast|#\s*theme-toggle)\b"
-)
-_HEADER_LAYOUT = re.compile(
+_SMOKE_FIX_CUES = re.compile(
     r"(?iu)\b("
-    r"header|site-header|page\s*header|hero|banner|navbar|nav\s*bar|"
-    r"main\s*heading|heading|h1|top\s*bar|masthead"
+    r"theme|toggle|dark\s*mode|light\s*mode|contrast|accessib|a11y|wcag|"
+    r"smoke\s*test|browser\s*check|visual\s*qa|run_web_smoke|/smoke"
     r")\b"
 )
 
 
-def user_task_excludes_theme_work(user_text: str) -> bool:
-    """True when the user asked for layout/header work but did not mention theme/contrast."""
-    if not user_text or user_fix_intent(user_text) and _TASK_THEME.search(user_text):
+def user_wants_smoke_driven_fixes(user_text: str) -> bool:
+    """True when the user asked for contrast/theme/QA — auto smoke retry is in scope."""
+    if not user_text:
         return False
-    if user_visual_qa_intent(user_text) or _TASK_THEME.search(user_text):
-        return False
-    return bool(_HEADER_LAYOUT.search(user_text))
+    if user_visual_qa_intent(user_text) or _SMOKE_FIX_CUES.search(user_text):
+        return True
+    if user_fix_intent(user_text) and _SMOKE_FIX_CUES.search(user_text):
+        return True
+    return False
 
 
-def turn_scope_user_suffix(user_text: str) -> str:
-    if not user_task_excludes_theme_work(user_text):
+def user_scoped_edit_turn(user_text: str, workspace: Path | None = None) -> bool:
+    """Edit turn where mid-turn smoke and smoke-gate auto-fix should stay off."""
+    if not user_text or user_read_only_intent(user_text, workspace):
+        return False
+    if not user_has_edit_intent(user_text, workspace):
+        return False
+    return not user_wants_smoke_driven_fixes(user_text)
+
+
+def turn_scope_user_suffix(user_text: str, workspace: Path | None = None) -> str:
+    if not user_scoped_edit_turn(user_text, workspace):
         return ""
     return (
         "\n\n---\n"
-        "[mAgent task scope] Header/layout only for this message. "
-        "Do not edit #theme-toggle, theme switcher JS/CSS, body.dark-mode, or contrast fixes. "
-        "Do not call run_web_smoke unless the user asked for browser/QA checks. "
-        "Ignore stale theme/contrast threads in project memory."
+        "[mAgent task scope] Do only what the user's current message asks — not older "
+        "sessions or project memory. Do not expand into unrelated areas (global theme, "
+        "dark mode, contrast, other components) unless they named them this turn. "
+        "Do not call run_web_smoke mid-turn unless they asked for browser/QA/smoke."
     )
 
 

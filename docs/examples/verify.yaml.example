@@ -7,7 +7,7 @@
 version: 1
 
 after_edit:
-  # Static HTML site (Local-AI-Test style)
+  # Static HTML site (index.html at project root)
   - name: core-assets-exist
     match: "**/*.{html,htm,css,js}"
     command: >-
