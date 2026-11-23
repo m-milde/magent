@@ -44,6 +44,27 @@ TOOL_READ_FILE_MAX_CHARS = int(os.environ.get("MAGENT_READ_FILE_MAX_CHARS", "400
 BACKUP_RETENTION_DIRS = int(os.environ.get("MAGENT_BACKUP_RETENTION", "120"))
 LLM_MAX_TOKENS = 8192
 LLM_TEMPERATURE = 0.3
+# Transient HTTP retries for chat.completions (connection reset, timeouts, 5xx).
+LLM_HTTP_RETRY_COUNT = int(os.environ.get("MAGENT_LLM_HTTP_RETRIES", "3"))
+LLM_HTTP_RETRY_BASE_SEC = float(os.environ.get("MAGENT_LLM_HTTP_RETRY_BASE_SEC", "1.5"))
+# Model-specific prompt add-ons and optional temperature override (see core/model_profiles.py).
+MODEL_PROFILES_ENABLED = os.environ.get("MAGENT_MODEL_PROFILES", "1").lower() not in (
+    "0",
+    "false",
+    "no",
+)
+# Relaxed whitespace matching for edit_file when exact old_string fails (local LLMs).
+EDIT_FILE_RELAXED_MATCH = os.environ.get("MAGENT_EDIT_FILE_RELAXED", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Experimental: strict JSON tool schemas (MAGENT_LLM_JSON_TOOLS=1). LM Studio support varies.
+LLM_JSON_TOOLS_EXPERIMENTAL = os.environ.get("MAGENT_LLM_JSON_TOOLS", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 # Stream completions into the status bar + chat (falls back if LM Studio rejects stream+tools).
 LLM_STREAM_RESPONSE = True
 # Live output token estimate / LM Studio usage in the activity bar (Claude Code–style).

@@ -135,6 +135,31 @@ SETTING_REGISTRY: list[SettingSpec] = [
         "Web smoke",
         int_choices=(640, 960, 1280),
     ),
+    # LLM (experimental / local GPU)
+    SettingSpec(
+        "model_profiles",
+        "MODEL_PROFILES_ENABLED",
+        "bool",
+        "Model profiles",
+        "LLM",
+        hint="Qwen/Gemma prompt add-ons",
+    ),
+    SettingSpec(
+        "edit_file_relaxed",
+        "EDIT_FILE_RELAXED_MATCH",
+        "bool",
+        "Relaxed edit_file",
+        "LLM",
+        hint="Whitespace-tolerant old_string",
+    ),
+    SettingSpec(
+        "json_tools_experimental",
+        "LLM_JSON_TOOLS_EXPERIMENTAL",
+        "bool",
+        "Strict tool JSON",
+        "LLM",
+        hint="Experimental — LM Studio may ignore",
+    ),
     # Chat / UI
     SettingSpec("edit_diff", "SHOW_EDIT_DIFF_ON_SAVE", "bool", "Edit diffs", "Chat & UI"),
     SettingSpec("stream_tokens", "LLM_SHOW_STREAM_TOKENS", "bool", "Token stats", "Chat & UI"),

@@ -61,18 +61,25 @@ class FilesystemToolTests(unittest.TestCase):
         self.assertIn("old", text)
 
     def test_edit_requires_exact_whitespace_match(self) -> None:
+        import config
+
         fs.tool_write_file(
             self.ws, "a.css", ".x { color: red; }  \n", PermissionMode.EDIT, self.backups
         )
-        r = fs.tool_edit_file(
-            self.ws,
-            "a.css",
-            ".x { color: red; }\n",
-            ".x { color: blue; }\n",
-            PermissionMode.EDIT,
-            False,
-            self.backups,
-        )
+        prev = config.EDIT_FILE_RELAXED_MATCH
+        config.EDIT_FILE_RELAXED_MATCH = False
+        try:
+            r = fs.tool_edit_file(
+                self.ws,
+                "a.css",
+                ".x { color: red; }\n",
+                ".x { color: blue; }\n",
+                PermissionMode.EDIT,
+                False,
+                self.backups,
+            )
+        finally:
+            config.EDIT_FILE_RELAXED_MATCH = prev
         self.assertFalse(r["success"])
         r2 = fs.tool_edit_file(
             self.ws,

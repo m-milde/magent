@@ -23,6 +23,9 @@ from config import (
     LLM_TEMPERATURE,
     WRITE_FILE_STREAM_WARN_CHARS,
 )
+from core.llm_retry import call_with_llm_retries, is_transient_llm_error
+from core.llm_tools_mode import experimental_tool_choice, prepare_chat_tools
+from core.model_profiles import profile_temperature
 from core.context_manager import estimate_message_chars
 from core.llm_stream_stats import (
     StreamProgress,
@@ -113,24 +116,33 @@ def complete_chat(
         "temperature": LLM_TEMPERATURE,
         "max_tokens": LLM_MAX_TOKENS,
     }
+    tools = prepare_chat_tools(tools)
     if tools:
         kwargs["tools"] = tools
-        kwargs["tool_choice"] = "auto"
+        choice = experimental_tool_choice()
+        kwargs["tool_choice"] = choice if choice is not None else "auto"
+
+    prompt_est = chars_to_token_estimate(estimate_message_chars(messages))
+    progress = StreamProgress(prompt_est=prompt_est)
 
     if should_cancel and should_cancel():
         return None, "Cancelled", progress
 
-    prompt_est = chars_to_token_estimate(estimate_message_chars(messages))
-    progress = StreamProgress(prompt_est=prompt_est)
+    temp_override = profile_temperature(model)
+    if temp_override is not None:
+        kwargs["temperature"] = temp_override
 
     def _emit(hint: str) -> None:
         if on_live:
             on_live(hint, progress)
 
+    def _create_once():
+        return client.chat.completions.create(**kwargs)
+
     if not stream:
         started = time.monotonic()
         try:
-            response = client.chat.completions.create(**kwargs)
+            response = call_with_llm_retries(_create_once)
         except Exception as e:
             return None, str(e), progress
         if should_cancel and should_cancel():
@@ -150,15 +162,17 @@ def complete_chat(
     if LLM_STREAM_INCLUDE_USAGE:
         kwargs["stream_options"] = {"include_usage": True}
     try:
-        stream_resp = client.chat.completions.create(**kwargs)
+        stream_resp = call_with_llm_retries(_create_once)
     except Exception as e:
         err = str(e)
         if LLM_STREAM_INCLUDE_USAGE and "stream_options" in err.lower():
             kwargs.pop("stream_options", None)
             try:
-                stream_resp = client.chat.completions.create(**kwargs)
+                stream_resp = call_with_llm_retries(_create_once)
             except Exception as e2:
                 return None, str(e2), progress
+        elif is_transient_llm_error(e):
+            return None, err, progress
         else:
             return None, err, progress
 

@@ -36,22 +36,27 @@ from core.persist_ui import PersistResult
 from core.read_before_edit import (
     ReadBeforeEditGateReport,
     read_before_edit_block_reason,
-    read_before_edit_gate_issues,
-    read_before_edit_nudge,
     record_path_read,
 )
-from core.turn_completion import (
-    DeliveryGateReport,
-    TurnTrustReport,
-    assistant_disk_path_crosscheck,
+from core.turn_completion import TurnTrustReport, assistant_disk_path_crosscheck
+from core.turn_gates import (
+    DeliveryGateCounters,
+    ReadBeforeEditGateCounters,
+    SyntaxGateCounters,
+    TargetFileGateCounters,
+    TypecheckGateCounters,
+    WorkClaimGateCounters,
+    emit_gate_retry,
+    run_delivery_gate,
+    run_read_before_edit_gate,
+    run_syntax_gate,
+    run_target_file_gate,
+    run_typecheck_gate,
+    run_work_claim_gate,
 )
+from core.turn_guidance import push_guidance
 from core.turn_integrity import (
-    collect_target_paths,
-    failing_targets,
-    delivery_gate_issues,
-    delivery_gate_nudge,
     snapshot_file_digests_for_delivery,
-    target_file_nudge,
     user_explore_read_intent,
     user_fix_intent,
     smoke_should_auto_retry,
@@ -80,11 +85,7 @@ from tools.project_verify import (
     verify_gate_nudge_message,
 )
 from security.permissions import can_run_shell
-from tools.verification import (
-    EDIT_TOUCH_TOOLS,
-    evaluate_syntax_gate,
-    syntax_gate_nudge_message,
-)
+from tools.verification import EDIT_TOUCH_TOOLS
 
 
 from core.text_sanitize import is_reasoning_only_reply, strip_think_blocks  # noqa: E402
@@ -118,17 +119,6 @@ MAX_AUTO_CONTINUE = 4
 # Third identical tool call in one turn is a loop, not progress.
 MAX_IDENTICAL_TOOL_CALLS = 2
 
-_NUDGE_PREFIXES = (
-    "Syntax verification blocked",
-    "Built-in browser smoke",
-    "Project verification blocked",
-    "You described fixing files",
-    "These files still fail syntax",
-    "Your last assistant message was empty",
-    "Continue the same task now",
-)
-
-
 def tool_call_signature(name: str, arguments: str) -> str:
     try:
         parsed = json.loads(arguments) if arguments else {}
@@ -148,20 +138,6 @@ def _last_assistant_raw(messages: list[dict[str, Any]]) -> str:
             if isinstance(c, str):
                 return c
     return ""
-
-
-def push_guidance(messages: list[dict[str, Any]], content: str) -> None:
-    """Append a gate nudge, replacing the previous nudge so retries do not stack."""
-    last = messages[-1] if messages else None
-    if (
-        isinstance(last, dict)
-        and last.get("role") == "user"
-        and isinstance(last.get("content"), str)
-        and last["content"].startswith(_NUDGE_PREFIXES)
-    ):
-        messages[-1] = {"role": "user", "content": content}
-        return
-    messages.append({"role": "user", "content": content})
 
 
 def assistant_promised_action_without_tools(text: str) -> bool:
@@ -277,6 +253,7 @@ class AgentSession:
             self.permission,
             planning=self.planning_mode,
             asking=self.ask_mode,
+            model_id=self.model_id,
         )
         if self.messages and self.messages[0].get("role") == "system":
             self.messages[0] = {"role": "system", "content": prompt}
@@ -499,14 +476,14 @@ class AgentSession:
             ui.activity_note("Ask mode — read-only tools (use /act to edit)")
         final_text = ""
         auto_continues = 0
-        syntax_gate_retries = 0
-        typecheck_gate_retries = 0
+        syntax_gate_ct = SyntaxGateCounters()
+        typecheck_gate_ct = TypecheckGateCounters()
+        delivery_gate_ct = DeliveryGateCounters()
+        work_claim_gate_ct = WorkClaimGateCounters()
+        target_file_gate_ct = TargetFileGateCounters()
+        read_before_edit_gate_ct = ReadBeforeEditGateCounters()
         web_smoke_gate_retries = 0
         verify_gate_retries = 0
-        work_claim_retries = 0
-        target_file_gate_retries = 0
-        delivery_gate_retries = 0
-        read_before_edit_retries = 0
         paths_read_this_turn: set[str] = set()
         touched_paths: set[str] = set()
         successful_edits = 0
@@ -879,72 +856,40 @@ class AgentSession:
                     ui.assistant_message(assistant_content)
                 final_text = assistant_content
 
-                if config.SYNTAX_GATE_ENABLED and touched_paths:
-                    gate_report = evaluate_syntax_gate(
-                        self.workspace,
-                        touched_paths,
-                        strict_unknown=config.SYNTAX_GATE_STRICT_UNKNOWN,
+                syn_step = run_syntax_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    counters=syntax_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if syn_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=syn_step.error or "Syntax gate failed.",
                     )
-                    ui.syntax_gate_summary(gate_report)
-                    if gate_report.passed:
-                        turn_trust.syntax = "passed"
-                    if not gate_report.passed:
-                        gate_blocked = True
-                        if syntax_gate_retries < config.SYNTAX_GATE_MAX_RETRIES:
-                            syntax_gate_retries += 1
-                            ui.status(
-                                "Syntax gate blocked completion — asking model to fix errors…"
-                            )
-                            ui.activity_note(
-                                f"Syntax gate retry {syntax_gate_retries}/{config.SYNTAX_GATE_MAX_RETRIES}"
-                            )
-                            push_guidance(
-                                self.messages, syntax_gate_nudge_message(gate_report)
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Syntax verification still failing on edited files after "
-                                f"{config.SYNTAX_GATE_MAX_RETRIES} retries. Open the files or run validate_syntax."
-                            ),
-                        )
+                if emit_gate_retry(syn_step, self.messages, ui, self.trim_messages):
+                    continue
 
-                if config.TYPECHECK_GATE_ENABLED and touched_paths:
-                    from tools.project_diagnostics import evaluate_project_typecheck
-
-                    tc_report = evaluate_project_typecheck(self.workspace, touched_paths)
-                    if tc_report.ran and tc_report.passed:
-                        ui.status(
-                            f"Typecheck gate: passed ({tc_report.tsconfig or 'tsc'})"
-                        )
-                    if tc_report.ran and not tc_report.passed:
-                        if typecheck_gate_retries < config.TYPECHECK_GATE_MAX_RETRIES:
-                            typecheck_gate_retries += 1
-                            ui.status(
-                                "Typecheck gate blocked completion — fix TypeScript errors…"
-                            )
-                            ui.activity_note(
-                                f"Typecheck retry {typecheck_gate_retries}/"
-                                f"{config.TYPECHECK_GATE_MAX_RETRIES}"
-                            )
-                            push_guidance(self.messages, tc_report.nudge_message())
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Project tsc --noEmit still failing after "
-                                f"{config.TYPECHECK_GATE_MAX_RETRIES} retries."
-                            ),
-                        )
+                tc_step = run_typecheck_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    counters=typecheck_gate_ct,
+                    ui=ui,
+                )
+                if tc_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=tc_step.error or "Typecheck gate failed.",
+                    )
+                if emit_gate_retry(tc_step, self.messages, ui, self.trim_messages):
+                    continue
 
                 if config.BUILTIN_WEB_SMOKE_ENABLED and touched_paths:
                     web_smoke = evaluate_builtin_web_smoke(
@@ -1137,148 +1082,90 @@ class AgentSession:
                     elif verify_report.skipped:
                         turn_trust.verify = "skipped"
 
-                if (
-                    not self.ask_mode
-                    and config.READ_BEFORE_EDIT_GATE_ON_COMPLETE
-                    and config.READ_BEFORE_EDIT_ENABLED
-                    and successful_edits > 0
-                ):
-                    rb_issues = read_before_edit_gate_issues(
-                        self.workspace, touched_paths, paths_read_this_turn
-                    )
-                    if rb_issues:
-                        ui.read_before_edit_summary(
-                            ReadBeforeEditGateReport(passed=False, issues=rb_issues)
-                        )
-                        if read_before_edit_retries < MAX_WORK_CLAIM_RETRIES:
-                            read_before_edit_retries += 1
-                            ui.status(
-                                "Read-before-edit gate — read_file then edit again…"
-                            )
-                            push_guidance(
-                                self.messages, read_before_edit_nudge(rb_issues)
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Edited files were not read_file'd this turn before writing. "
-                                f"{rb_issues[0]}"
-                            ),
-                        )
-                    turn_trust.read_before_edit = "passed"
-
-                if (
-                    not self.ask_mode
-                    and config.DELIVERY_GATE_ENABLED
-                    and successful_edits > 0
-                ):
-                    delivery_issues = delivery_gate_issues(
-                        user_text=user_text,
-                        assistant_text=final_text,
-                        touched_paths=touched_paths,
-                        workspace=self.workspace,
-                        file_digests_before=file_digests_before,
-                    )
-                    if delivery_issues:
-                        ui.delivery_gate_summary(
-                            DeliveryGateReport(passed=False, issues=delivery_issues)
-                        )
-                        if delivery_gate_retries < MAX_WORK_CLAIM_RETRIES:
-                            delivery_gate_retries += 1
-                            ui.status(
-                                "Delivery gate: live page file does not match the task — continuing…"
-                            )
-                            ui.activity_note(
-                                f"Delivery gate retry {delivery_gate_retries}/{MAX_WORK_CLAIM_RETRIES}"
-                            )
-                            push_guidance(
-                                self.messages,
-                                delivery_gate_nudge(delivery_issues),
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error=(
-                                "Task claimed done but the live HTML path or file content did not match. "
-                                f"{delivery_issues[0]}"
-                            ),
-                        )
-                    else:
-                        turn_trust.delivery = "passed"
-
-                if (
-                    not self.ask_mode
-                    and config.WORK_CLAIM_GATE_ENABLED
-                    and work_claim_without_disk_edit(
-                        user_text,
-                        final_text,
-                        successful_edits=successful_edits,
-                    )
-                ):
-                    if work_claim_retries < MAX_WORK_CLAIM_RETRIES:
-                        work_claim_retries += 1
-                        ui.status(
-                            "Work-claim gate: chat described a fix but disk was not updated — continuing…"
-                        )
-                        ui.activity_note(f"Work-claim retry {work_claim_retries}/{MAX_WORK_CLAIM_RETRIES}")
-                        push_guidance(
-                            self.messages,
-                            work_claim_nudge(
-                                user_text=user_text,
-                                failed_edits=failed_edits,
-                            ),
-                        )
-                        self.trim_messages(ui)
-                        continue
+                rb_step = run_read_before_edit_gate(
+                    workspace=self.workspace,
+                    touched_paths=touched_paths,
+                    paths_read_this_turn=paths_read_this_turn,
+                    successful_edits=successful_edits,
+                    ask_mode=self.ask_mode,
+                    counters=read_before_edit_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if rb_step.action == "fail":
                     self.persist(last_user_preview=user_text)
                     return AgentRunResult(
                         False,
                         assistant_text=final_text,
                         iterations=iteration,
-                        error=(
-                            "Agent described file changes without a successful edit_file/write_file. "
-                            "Check the file on disk and retry."
-                        ),
+                        error=rb_step.error or "Read-before-edit gate failed.",
                     )
+                if emit_gate_retry(rb_step, self.messages, ui, self.trim_messages):
+                    continue
 
-                if not self.ask_mode and config.TARGET_FILE_GATE_ENABLED and (
-                    user_fix_intent(user_text) or touched_paths or _DONE_HINT.search(final_text)
-                ):
-                    targets = collect_target_paths(
-                        user_text, final_text, self.workspace
+                del_step = run_delivery_gate(
+                    user_text=user_text,
+                    assistant_text=final_text,
+                    touched_paths=touched_paths,
+                    workspace=self.workspace,
+                    file_digests_before=file_digests_before,
+                    successful_edits=successful_edits,
+                    ask_mode=self.ask_mode,
+                    counters=delivery_gate_ct,
+                    turn_trust=turn_trust,
+                    ui=ui,
+                )
+                if del_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=del_step.error or "Delivery gate failed.",
                     )
-                    targets |= touched_paths
-                    target_failures = failing_targets(self.workspace, targets)
-                    if target_failures:
-                        if target_file_gate_retries < MAX_WORK_CLAIM_RETRIES:
-                            target_file_gate_retries += 1
-                            ui.status(
-                                "Target-file gate: named files still invalid on disk — continuing…"
-                            )
-                            ui.activity_note(
-                                f"Target-file gate retry {target_file_gate_retries}/{MAX_WORK_CLAIM_RETRIES}"
-                            )
-                            push_guidance(
-                                self.messages, target_file_nudge(target_failures)
-                            )
-                            self.trim_messages(ui)
-                            continue
-                        self.persist(last_user_preview=user_text)
-                        return AgentRunResult(
-                            False,
-                            assistant_text=final_text,
-                            iterations=iteration,
-                            error="Target file(s) still fail syntax on disk after retries.",
-                        )
+                if emit_gate_retry(del_step, self.messages, ui, self.trim_messages):
+                    continue
+
+                wc_step = run_work_claim_gate(
+                    user_text=user_text,
+                    assistant_text=final_text,
+                    successful_edits=successful_edits,
+                    failed_edits=failed_edits,
+                    ask_mode=self.ask_mode,
+                    counters=work_claim_gate_ct,
+                    ui=ui,
+                )
+                if wc_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=wc_step.error or "Work-claim gate failed.",
+                    )
+                if emit_gate_retry(wc_step, self.messages, ui, self.trim_messages):
+                    continue
+
+                tgt_step = run_target_file_gate(
+                    user_text=user_text,
+                    assistant_text=final_text,
+                    touched_paths=touched_paths,
+                    workspace=self.workspace,
+                    done_hint_re=_DONE_HINT,
+                    counters=target_file_gate_ct,
+                    ask_mode=self.ask_mode,
+                    ui=ui,
+                )
+                if tgt_step.action == "fail":
+                    self.persist(last_user_preview=user_text)
+                    return AgentRunResult(
+                        False,
+                        assistant_text=final_text,
+                        iterations=iteration,
+                        error=tgt_step.error or "Target-file gate failed.",
+                    )
+                if emit_gate_retry(tgt_step, self.messages, ui, self.trim_messages):
+                    continue
 
                 empty_no_tools = not tool_calls and not assistant_content.strip()
                 if (
@@ -1427,7 +1314,7 @@ class AgentSession:
 
         plan_messages = list(self.messages)
         sys_prompt = build_system_prompt_for_turn(
-            self.workspace, self.permission, planning=True
+            self.workspace, self.permission, planning=True, model_id=self.model_id
         )
         if plan_messages and plan_messages[0].get("role") == "system":
             plan_messages[0] = {"role": "system", "content": sys_prompt}

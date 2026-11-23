@@ -22,6 +22,12 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **ESLint in syntax gate** | Touched `.js`/`.ts` when project has eslint config |
 | **Edit preview (opt-in)** | `MAGENT_EDIT_PREVIEW=1` — diff + Apply/Reject before disk write |
 | **Chat `/settings`** | List/toggle options; persists `ui_settings.json` (sidebar UI reverted) |
+| **LM HTTP retries** | Transient LM Studio errors — `core/llm_retry.py` |
+| **Model profiles** | Per-family prompt/temperature — `core/model_profiles.py` |
+| **Relaxed edit_file** | `MAGENT_EDIT_FILE_RELAXED` — whitespace-tolerant matches |
+| **Turn gates module** | Syntax/delivery/… — `core/turn_gates.py` |
+| **Missing index.html delivery** | Page tasks cannot pass on css/js only |
+| **Experimental strict tools** | `MAGENT_LLM_JSON_TOOLS=0` default — see [EXPERIMENTAL_LLM.md](EXPERIMENTAL_LLM.md) |
 
 ## Next (not in this batch — intentional)
 

@@ -13,6 +13,7 @@ from core.shell_runtime import shell_name
 from memory.global_memory import load_global_memory
 from memory.project_memory import load_project_memory_summary
 from memory.project_rules import load_project_rules
+from core.model_profiles import profile_prompt_addon
 from security.permissions import mode_label
 
 PLAN_MODE_ADDON = """
@@ -56,7 +57,9 @@ def _workspace_has_web_root(workspace: Path) -> bool:
     return (workspace.resolve() / "index.html").is_file()
 
 
-def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
+def build_system_prompt(
+    workspace: Path, permission: PermissionMode, *, model_id: str | None = None
+) -> str:
     ws = workspace.resolve()
     project_mem = load_project_memory_summary(workspace)
     global_mem = load_global_memory()
@@ -74,6 +77,8 @@ def build_system_prompt(workspace: Path, permission: PermissionMode) -> str:
     web_rules = ""
     if config.SYSTEM_PROMPT_WEB_RULES and _workspace_has_web_root(ws):
         web_rules = "\nStatic web project (index.html present):\n" + WEB_PROJECT_RULES
+
+    profile_block = profile_prompt_addon(model_id)
 
     return f"""You are mAgent — a precise, autonomous coding assistant running entirely on the user's machine.
 
@@ -120,7 +125,7 @@ Rules:
 - Give concise status to the user; do not dump long internal reasoning.
 - When the task is done, summarize what changed and how to verify.
 - Project continuity lives under .local-agent/project_memory/ (project_memory.md, project_history.md only). mAgent updates those markdown files automatically — do not create index.html or other project files under .local-agent/. Never use a folder named project_history; history is project_history.md inside project_memory/.
-{web_rules}{memory_block}"""
+{profile_block}{web_rules}{memory_block}"""
 
 
 def build_system_prompt_for_turn(
@@ -129,8 +134,9 @@ def build_system_prompt_for_turn(
     *,
     planning: bool = False,
     asking: bool = False,
+    model_id: str | None = None,
 ) -> str:
-    base = build_system_prompt(workspace, permission)
+    base = build_system_prompt(workspace, permission, model_id=model_id)
     if planning:
         return base + "\n" + PLAN_MODE_ADDON
     if asking:

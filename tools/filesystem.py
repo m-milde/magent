@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
 
+import config
 from config import PermissionMode, TOOL_READ_FILE_MAX_CHARS
 from security.backups import BackupStore
 from security.permissions import can_write
@@ -81,6 +83,55 @@ def _edit_context_hint(full_text: str, old_string: str, *, max_lines: int = 8) -
 
 def _rstrip_lines(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.split("\n"))
+
+
+def _strip_line(line: str) -> str:
+    return line.strip()
+
+
+def _find_relaxed_block(text_n: str, old_n: str) -> tuple[int, int] | None:
+    """Find a multi-line block where stripped lines match (local LLM whitespace drift)."""
+    old_lines = old_n.split("\n")
+    file_lines = text_n.split("\n")
+    if not old_lines:
+        return None
+    width = len(old_lines)
+    if width == 1:
+        target = _strip_line(old_lines[0])
+        if not target:
+            return None
+        for i, line in enumerate(file_lines):
+            if _strip_line(line) == target:
+                return i, i + 1
+        collapsed = re.sub(r"\s+", " ", target)
+        for i, line in enumerate(file_lines):
+            if re.sub(r"\s+", " ", line.strip()) == collapsed:
+                return i, i + 1
+        return None
+    stripped_old = [_strip_line(ln) for ln in old_lines]
+    for start in range(0, len(file_lines) - width + 1):
+        window = [_strip_line(ln) for ln in file_lines[start : start + width]]
+        if window == stripped_old:
+            return start, start + width
+    return None
+
+
+def _apply_relaxed_replace(
+    text_n: str, old_n: str, new_n: str
+) -> tuple[str, str] | None:
+    span = _find_relaxed_block(text_n, old_n)
+    if not span:
+        return None
+    start, end = span
+    lines = text_n.split("\n")
+    new_lines = new_n.split("\n")
+    if len(new_lines) == 1 and len(old_n.split("\n")) == 1:
+        indent = re.match(r"^\s*", lines[start]).group(0)
+        replacement = indent + new_lines[0].strip() if new_lines[0].strip() else indent
+        updated_lines = lines[:start] + [replacement] + lines[end:]
+    else:
+        updated_lines = lines[:start] + new_lines + lines[end:]
+    return "\n".join(updated_lines), "relaxed_whitespace"
 
 
 _FULL_DOC_PREFIXES = ("<!doctype", "<html", "<?xml")
@@ -304,29 +355,67 @@ def tool_edit_file(
     old_n = _normalize_newlines(old_string)
     new_n = _normalize_newlines(new_string)
     applied_as = "edit_file"
-    if old_n in text_n:
-        source, needle, replacement = text_n, old_n, new_n
-    else:
+    match_mode = "exact"
+
+    if old_n not in text_n:
+        if config.EDIT_FILE_RELAXED_MATCH:
+            relaxed = _apply_relaxed_replace(text_n, old_n, new_n)
+            if relaxed:
+                updated, match_mode = relaxed
+                if updated == text_n:
+                    return _err(
+                        "edit_file made no change (new_string equals old_string). "
+                        "The file already matches new_string — read_file to confirm, then change a different "
+                        "span or run run_web_smoke/validate_syntax instead of repeating this edit.",
+                        path=path,
+                        no_op=True,
+                    )
+                if backups:
+                    backups.backup_before_write(target, rel, "edit_file", created=False)
+                try:
+                    _atomic_write_text(
+                        target,
+                        updated,
+                        newline=newline,
+                        encoding=file_encoding,
+                        write_bom=write_bom,
+                    )
+                except OSError as e:
+                    return _err(str(e))
+                return _ok(
+                    {
+                        "path": path,
+                        "replacements": 1,
+                        "encoding": file_encoding,
+                        "match_mode": match_mode,
+                    }
+                )
         if looks_like_full_file_rewrite(old_n, new_n, text_n):
             return _err(
                 "old_string not found — this looks like a whole-file replace. "
                 "Use write_file with the complete new content instead of edit_file.",
                 path=path,
             )
-        else:
-            hint = _edit_context_hint(text_n, old_n)
-            extra = ""
-            if len(old_n) > 800:
-                extra = (
-                    " old_string is very long — for a whole-file change use write_file "
-                    "with the complete new content instead of edit_file."
-                )
-            return _err(
-                "old_string not found in file — copy a short unique snippet from "
-                f"read_file (whitespace/line endings matter).{extra}",
-                context_excerpt=hint,
-                path=path,
+        hint = _edit_context_hint(text_n, old_n)
+        extra = ""
+        if len(old_n) > 800:
+            extra = (
+                " old_string is very long — for a whole-file change use write_file "
+                "with the complete new content instead of edit_file."
             )
+        relaxed_note = (
+            " (relaxed whitespace matching is on — match line content from read_file.)"
+            if config.EDIT_FILE_RELAXED_MATCH
+            else ""
+        )
+        return _err(
+            "old_string not found in file — copy a short unique snippet from "
+            f"read_file (whitespace/line endings matter).{extra}{relaxed_note}",
+            context_excerpt=hint,
+            path=path,
+        )
+
+    source, needle, replacement = text_n, old_n, new_n
     occurrences = source.count(needle)
     if occurrences == 0:
         return _err("old_string not found after normalization.", path=path)
@@ -361,7 +450,12 @@ def tool_edit_file(
         )
     except OSError as e:
         return _err(str(e))
-    out: dict = {"path": path, "replacements": count, "encoding": file_encoding}
+    out: dict = {
+        "path": path,
+        "replacements": count,
+        "encoding": file_encoding,
+        "match_mode": match_mode,
+    }
     if applied_as != "edit_file":
         out["applied_as"] = applied_as
     return _ok(out)
