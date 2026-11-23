@@ -285,13 +285,18 @@ def _lint_delimiter_balance(text: str, ext: str) -> list[str]:
     issues: list[str] = []
     for open_ch, close_ch in pairs:
         depth = 0
-        for ch in scrubbed:
+        line = 1
+        for i, ch in enumerate(scrubbed):
+            if ch == "\n":
+                line += 1
             if ch == open_ch:
                 depth += 1
             elif ch == close_ch:
                 depth -= 1
                 if depth < 0:
-                    issues.append(f"Unexpected '{close_ch}' without matching '{open_ch}'")
+                    issues.append(
+                        f"Unexpected '{close_ch}' without matching '{open_ch}' (near line {line})"
+                    )
                     depth = 0
                     break
         if depth > 0:
@@ -504,6 +509,31 @@ def html_structure_issues(rel_path: str, text: str) -> list[str]:
     return [f"{rel_path}: {item}" for item in lint_html(text)]
 
 
+_SCRIPT_SRC = re.compile(
+    r"""<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""",
+    re.IGNORECASE,
+)
+
+
+def _audit_html_script_refs(workspace: Path, rel_path: str, text: str) -> list[str]:
+    """Broken script hrefs (#theme-toggle often in a separate file)."""
+    ws = workspace.resolve()
+    out: list[str] = []
+    for m in _SCRIPT_SRC.finditer(text):
+        raw = m.group(1).strip().split("?")[0].split("#")[0]
+        if not raw or raw.startswith(("http://", "https://", "//", "data:")):
+            continue
+        rel = raw.replace("\\", "/").lstrip("./")
+        if ".." in rel:
+            continue
+        if not (ws / rel).is_file():
+            out.append(
+                f"{rel_path}: <script src=\"{raw}\"> missing on disk "
+                f"(page JS will not run — fix script path or create the file)"
+            )
+    return out
+
+
 def audit_html_sources(workspace: Path, rel_paths: list[str]) -> list[str]:
     """Lint HTML files on disk before headless smoke (catches breaks Playwright will not)."""
     failures: list[str] = []
@@ -524,6 +554,7 @@ def audit_html_sources(workspace: Path, rel_paths: list[str]) -> list[str]:
         except OSError as exc:
             failures.append(f"{norm}: cannot read ({exc!s})"[:200])
             continue
+        failures.extend(_audit_html_script_refs(workspace, norm, text))
         issues = lint_html(text)
         if issues:
             failures.extend(html_structure_issues(norm, text))
