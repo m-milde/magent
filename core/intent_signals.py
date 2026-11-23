@@ -40,6 +40,18 @@ _I18N_EDIT = re.compile(
     r")\b"
 )
 
+_PROJECT_READ = re.compile(
+    r"(?iu)\b("
+    r"read\s+(the\s+)?(whole\s+)?(simple\s+)?(test\s+)?project\b|"
+    r"read\s+(through|over)\s+.{0,24}project\b|"
+    r"go\s+through\s+(the\s+)?project\b|"
+    r"explore\s+(the\s+)?project\b|"
+    r"overview\s+of\s+(the\s+)?project\b|"
+    r"understand\s+(the\s+)?(codebase|project)\b|"
+    r"walk\s+me\s+through\s+(the\s+)?project\b"
+    r")"
+)
+
 _I18N_READ = re.compile(
     r"(?iu)\b("
     r"read|show|explain|describe|list|what|how|why|diff|compare|inspect|review|"
@@ -150,6 +162,8 @@ def user_read_only_intent(user_text: str, workspace: Path | None = None) -> bool
     if _I18N_EDIT.search(user_text) or has_structural_markup_cue(user_text):
         return False
     if is_pure_question(user_text):
+        return True
+    if _PROJECT_READ.search(user_text) and not _I18N_EDIT.search(user_text):
         return True
     if _I18N_READ.search(user_text) and not _I18N_EDIT.search(user_text):
         return True

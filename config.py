@@ -92,7 +92,13 @@ LLM_SHOW_STREAM_TOKENS = True
 LLM_STREAM_INCLUDE_USAGE = True
 # How often to append a "still working" line while waiting (status bar updates every 4s).
 ACTIVITY_HEARTBEAT_LOG_SEC = 20
+# Append live model text to the output log while streaming (status bar still updates every tick).
+STREAM_PREVIEW_LOG_INTERVAL_SEC = float(
+    os.environ.get("MAGENT_STREAM_PREVIEW_LOG_INTERVAL_SEC", "2.0")
+)
 MAX_AGENT_ITERATIONS = 30
+# Read/explore-only turns (Agent mode, no /ask): cap steps so "read the project" cannot burn 30 tool calls.
+MAX_READ_TURN_ITERATIONS = int(os.environ.get("MAGENT_MAX_READ_TURN_ITERATIONS", "16"))
 # Warn in the activity bar when a turn is running low on tool steps.
 TURN_BUDGET_WARN_RATIO = float(os.environ.get("MAGENT_TURN_BUDGET_WARN_RATIO", "0.7"))
 # Textual UI: max prompts waiting while a turn is in progress (0 = reject new prompts).

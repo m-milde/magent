@@ -43,6 +43,21 @@ Behavior:
 - Finish with a concise summary and optional "Next: `/act` to implement …" — do not loop on failed write tools.
 """
 
+READ_TURN_USER_SUFFIX = """
+
+---
+[mAgent read-only turn] The user asked to read or understand the project — not to change files.
+- Use list/read/search/outline only (no edits, patches, or shell).
+- Do not run browser smoke or chase contrast/theme issues unless the user explicitly asked for QA.
+- Ignore stale open issues in project memory; report what is on disk now, then stop.
+- After covering the main files, reply with a concise summary and end the turn — do not re-read the same paths in a loop."""
+
+
+def augment_user_text_for_read_turn(user_text: str) -> str:
+    if READ_TURN_USER_SUFFIX.strip() in user_text:
+        return user_text
+    return user_text.rstrip() + READ_TURN_USER_SUFFIX
+
 WEB_PROJECT_RULES = """
 - End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.

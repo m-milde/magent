@@ -7,13 +7,18 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from rich.markup import escape
 
 import config
-from config import ACTIVITY_HEARTBEAT_LOG_SEC, MAX_QUEUED_PROMPTS
+from config import (
+    ACTIVITY_HEARTBEAT_LOG_SEC,
+    MAX_QUEUED_PROMPTS,
+    STREAM_PREVIEW_LOG_INTERVAL_SEC,
+)
 from core.llm_stream_stats import StreamProgress, format_token_count, progress_status_suffix
 from interface.chat_palette import (
     ACCENT,
@@ -41,7 +46,9 @@ class TextualAgentUI:
         self._llm_elapsed = 0
         self._last_heartbeat_log = 0
         self._last_live_hint = ""
+        self._last_stream_hint_full = ""
         self._last_logged_hint = ""
+        self._last_model_output_log_at = 0.0
         self._last_nudge_bucket = 0
         self._context_tokens_est = 0
         self._last_progress: StreamProgress | None = None
@@ -90,7 +97,9 @@ class TextualAgentUI:
         self._llm_elapsed = 0
         self._last_heartbeat_log = 0
         self._last_live_hint = ""
+        self._last_stream_hint_full = ""
         self._last_logged_hint = ""
+        self._last_model_output_log_at = 0.0
         self._last_nudge_bucket = 0
         self._last_progress = None
         self._context_tokens_est = context_tokens_est
@@ -120,6 +129,7 @@ class TextualAgentUI:
     ) -> None:
         short = hint if len(hint) <= 100 else hint[:99] + "…"
         self._last_live_hint = short
+        self._last_stream_hint_full = hint
         self._last_progress = progress
         tok = ""
         if config.LLM_SHOW_STREAM_TOKENS and progress:
@@ -128,13 +138,29 @@ class TextualAgentUI:
                 tok = f" · [{FG_DIM}]{escape(suffix)}[/]"
         bar = f"[{ACCENT}]Step {step}[/]{tok} · [{FG_MUTED}]{escape(short)}[/]"
         self._call_ui(self.app.set_activity_busy, True, bar)
+        line = self._format_stream_hint(hint)
+        if not line:
+            return
+        if line.startswith("Model output:"):
+            self._maybe_log_stream_preview(short, line[13:].strip())
+            return
         if short == self._last_logged_hint:
             return
         self._last_logged_hint = short
-        line = self._format_stream_hint(short)
-        # Live token preview is in the status bar; avoid spamming duplicate "Model output:" lines.
-        if line and not line.startswith("Model output:"):
-            self._activity_line(line)
+        self._activity_line(line)
+
+    def _maybe_log_stream_preview(self, short: str, preview: str) -> None:
+        """Throttle streaming assistant text into the copyable log (Cursor-style)."""
+        if not preview or short == self._last_logged_hint:
+            return
+        now = time.monotonic()
+        first = self._last_model_output_log_at == 0.0
+        if not first and now - self._last_model_output_log_at < STREAM_PREVIEW_LOG_INTERVAL_SEC:
+            return
+        self._last_model_output_log_at = now
+        self._last_logged_hint = short
+        shown = preview if len(preview) <= 360 else preview[:359] + "…"
+        self._activity_line(f"⋯ {shown}")
 
     def _format_stream_hint(self, hint: str) -> str | None:
         if hint.startswith("Preparing tool(s):"):
@@ -220,8 +246,17 @@ class TextualAgentUI:
                 parts.append(f"prompt {p.prompt_per_sec:.0f} tok/s")
             if parts:
                 self._activity_line(f"{config.MODEL_SERVER_NAME} — " + " · ".join(parts))
-        if self._last_live_hint:
-            self._activity_line(f"Model done — last: {self._last_live_hint}")
+        if self._last_stream_hint_full and not self._last_stream_hint_full.startswith(
+            "Reading prompt"
+        ):
+            tail = self._last_stream_hint_full
+            if len(tail) > 120:
+                tail = tail if len(tail) <= 480 else tail[:479] + "…"
+                self._activity_line(f"⋯ Model step complete — {tail}")
+            elif self._last_live_hint:
+                self._activity_line(f"Model done — {self._last_live_hint}")
+        elif self._last_live_hint:
+            self._activity_line(f"Model done — {self._last_live_hint}")
         else:
             self._activity_line("Model responded — processing output…")
 

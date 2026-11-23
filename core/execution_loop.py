@@ -26,7 +26,7 @@ from core.context_manager import estimate_message_chars, repair_tool_arguments, 
 from core.llm_errors import friendly_llm_error
 from core.turn_repair import cap_tool_result, repair_orphan_tool_calls, sanitize_tool_history
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
-from core.conversation import build_system_prompt_for_turn
+from core.conversation import augment_user_text_for_read_turn, build_system_prompt_for_turn
 from core.persist_ui import PersistResult
 from core.read_before_edit import (
     ReadBeforeEditGateReport,
@@ -58,7 +58,7 @@ from core.turn_gates import (
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
-from core.intent_signals import user_read_only_intent
+from core.intent_signals import user_read_only_intent, user_visual_qa_intent
 from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
     user_explore_read_intent,
@@ -271,6 +271,63 @@ class AgentSession:
             on_warn=_warn,
         )
 
+    def _complete_read_turn_summary(self, ui: AgentUI, *, step: int) -> tuple[str, int]:
+        """One text-only model call after the read-turn tool budget — no error to the user."""
+        push_guidance(
+            self.messages,
+            "Read-turn tool budget reached. Do not call any tools. "
+            "Reply now with a clear summary from the files you already read: "
+            "structure, main entry points, and how the pieces fit together. "
+            "Note anything you did not open if the user may want a follow-up.",
+        )
+        self.trim_messages(ui)
+        ui.activity_note("Writing read-turn summary (no more tools)…")
+        ctx_est = chars_to_token_estimate(estimate_message_chars(self.messages))
+        ui.llm_wait_start(step, self.model_id, context_tokens_est=ctx_est)
+        summary = ""
+        extra_iters = 0
+        try:
+            use_stream = bool(self.streaming and config.LLM_STREAM_RESPONSE)
+
+            def _on_live(hint: str, progress) -> None:
+                if hasattr(ui, "llm_live_preview"):
+                    ui.llm_live_preview(hint, step, self.model_id, progress=progress)
+
+            message, llm_err, llm_progress = complete_chat(
+                self.client,
+                model=self.model_id,
+                messages=self.messages,
+                tools=None,
+                stream=use_stream,
+                on_live=_on_live,
+                should_cancel=self.cancel_event.is_set,
+            )
+            extra_iters = 1
+            if llm_err and use_stream:
+                message, llm_err, llm_progress = complete_chat(
+                    self.client,
+                    model=self.model_id,
+                    messages=self.messages,
+                    tools=None,
+                    stream=False,
+                    on_live=_on_live,
+                    should_cancel=self.cancel_event.is_set,
+                )
+            if self.cancel_event.is_set() or llm_err == "Cancelled":
+                return "", extra_iters
+            if llm_err or message is None:
+                return "", extra_iters
+            self._note_llm_usage(ui, llm_progress)
+            raw = message.content or ""
+            summary = strip_think_blocks(raw)
+            if raw:
+                self.messages.append({"role": "assistant", "content": raw})
+            if summary:
+                ui.assistant_message(summary)
+        finally:
+            ui.llm_wait_end()
+        return summary, extra_iters
+
     def finish_successful_turn(
         self,
         ui: AgentUI,
@@ -448,16 +505,23 @@ class AgentSession:
             user_text = f"{user_text}\n\n[Attached images not sent — vision unsupported: {names}]"
             image_paths = []
 
+        read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
+        tool_free_turn = self.ask_mode or read_only_turn
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
+        if read_only_turn and not self.ask_mode and isinstance(user_content, str):
+            user_content = augment_user_text_for_read_turn(user_content)
         self.messages.append({"role": "user", "content": user_content})
         self._turn_messages_backup = copy.deepcopy(self.messages)
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
-        read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
-        tools = openai_tool_schemas(ask_only=read_only_turn)
+        include_smoke = not read_only_turn or user_visual_qa_intent(user_text)
+        tools = openai_tool_schemas(
+            ask_only=read_only_turn,
+            include_web_smoke=include_smoke,
+        )
         effective_perm = (
             PermissionMode.READ_ONLY if read_only_turn else self.permission
         )
@@ -493,16 +557,29 @@ class AgentSession:
         repeat_streak = 0
         repeat_nudge_sent = False
         turn_change_start = len(self.backups.changes)
+        max_iters = (
+            config.MAX_READ_TURN_ITERATIONS
+            if read_only_turn
+            else config.MAX_AGENT_ITERATIONS
+        )
 
         ui.begin_turn_activity()
         try:
-            warn_at = max(1, int(config.MAX_AGENT_ITERATIONS * TURN_BUDGET_WARN_RATIO))
-            for iteration in range(1, config.MAX_AGENT_ITERATIONS + 1):
+            warn_at = max(1, int(max_iters * TURN_BUDGET_WARN_RATIO))
+            for iteration in range(1, max_iters + 1):
                 ui.iteration_start(iteration)
-                if iteration >= warn_at:
+                if read_only_turn and iteration == max_iters - 1:
                     ui.activity_note(
-                        f"Turn budget {iteration}/{config.MAX_AGENT_ITERATIONS} — "
-                        "finish or use smaller apply_patch/edit steps."
+                        "Read turn — next step should be your summary (no more tools)."
+                    )
+                if iteration >= warn_at:
+                    budget = (
+                        "wrap up your summary"
+                        if read_only_turn
+                        else "finish or use smaller apply_patch/edit steps"
+                    )
+                    ui.activity_note(
+                        f"Turn budget {iteration}/{max_iters} — {budget}."
                     )
                 ctx_est = chars_to_token_estimate(estimate_message_chars(self.messages))
                 ui.llm_wait_start(iteration, self.model_id, context_tokens_est=ctx_est)
@@ -614,6 +691,23 @@ class AgentSession:
                 self.messages.append(assistant_msg)
 
                 if tool_calls:
+                    if read_only_turn and iteration >= max_iters:
+                        if assistant_content:
+                            ui.assistant_message(assistant_content)
+                        summary, extra = self._complete_read_turn_summary(ui, step=iteration)
+                        if summary.strip():
+                            foot = (
+                                f"\n\n_(Read turn used {max_iters} inspect steps; "
+                                "this summary wraps up automatically.)_"
+                            )
+                            return self.finish_successful_turn(
+                                ui,
+                                user_text=user_text,
+                                assistant_text=summary + foot,
+                                touched_paths=touched_paths,
+                                turn_trust=turn_trust,
+                                iteration=iteration + extra,
+                            )
                     if assistant_content:
                         ui.assistant_message(assistant_content)
                     ui.activity_note(f"Model returned {len(tool_calls)} tool call(s)")
@@ -945,7 +1039,7 @@ class AgentSession:
                     touched_paths=touched_paths,
                     paths_read_this_turn=paths_read_this_turn,
                     successful_edits=successful_edits,
-                    ask_mode=self.ask_mode,
+                    ask_mode=tool_free_turn,
                     counters=read_before_edit_gate_ct,
                     turn_trust=turn_trust,
                     ui=ui,
@@ -968,7 +1062,7 @@ class AgentSession:
                     workspace=self.workspace,
                     file_digests_before=file_digests_before,
                     successful_edits=successful_edits,
-                    ask_mode=self.ask_mode,
+                    ask_mode=tool_free_turn,
                     counters=delivery_gate_ct,
                     turn_trust=turn_trust,
                     ui=ui,
@@ -989,7 +1083,7 @@ class AgentSession:
                     assistant_text=final_text,
                     successful_edits=successful_edits,
                     failed_edits=failed_edits,
-                    ask_mode=self.ask_mode,
+                    ask_mode=tool_free_turn,
                     counters=work_claim_gate_ct,
                     ui=ui,
                 )
@@ -1011,7 +1105,7 @@ class AgentSession:
                     workspace=self.workspace,
                     done_hint_re=_DONE_HINT,
                     counters=target_file_gate_ct,
-                    ask_mode=self.ask_mode,
+                    ask_mode=tool_free_turn,
                     ui=ui,
                 )
                 if tgt_step.action == "fail":
@@ -1032,7 +1126,7 @@ class AgentSession:
                     and empty_reply_should_auto_continue(
                         iteration=iteration,
                         user_text=user_text,
-                        ask_mode=self.ask_mode,
+                        ask_mode=tool_free_turn,
                     )
                 ):
                     auto_continues += 1
@@ -1044,15 +1138,21 @@ class AgentSession:
                         self.messages,
                         (
                             "Your last assistant message was empty (no tool calls). "
-                            "Continue the same user task now: call the tools you need "
-                            "(e.g. edit_file after read_file), or say clearly that you are done."
+                            + (
+                                "Summarize what you learned from the files you read and end the turn."
+                                if read_only_turn
+                                else (
+                                    "Continue the same user task now: call the tools you need "
+                                    "(e.g. edit_file after read_file), or say clearly that you are done."
+                                )
+                            )
                         ),
                     )
                     self.trim_messages(ui)
                     continue
 
                 if (
-                    not self.ask_mode
+                    not tool_free_turn
                     and assistant_promised_action_without_tools(assistant_content)
                     and auto_continues < MAX_AUTO_CONTINUE
                 ):
@@ -1075,12 +1175,12 @@ class AgentSession:
                     continue
 
                 if (
-                    not self.ask_mode
+                    not tool_free_turn
                     and not final_text.strip()
                     and empty_reply_should_auto_continue(
                         iteration=iteration,
                         user_text=user_text,
-                        ask_mode=self.ask_mode,
+                        ask_mode=tool_free_turn,
                     )
                 ):
                     extra = ""
@@ -1133,11 +1233,44 @@ class AgentSession:
                     iteration=iteration,
                 )
             self.persist(last_user_preview=user_text)
+            if read_only_turn:
+                summary, extra = self._complete_read_turn_summary(ui, step=max_iters)
+                if summary.strip():
+                    foot = (
+                        f"\n\n_(Read turn used {max_iters} inspect steps; "
+                        "this summary wraps up automatically.)_"
+                    )
+                    return self.finish_successful_turn(
+                        ui,
+                        user_text=user_text,
+                        assistant_text=summary + foot,
+                        touched_paths=touched_paths,
+                        turn_trust=turn_trust,
+                        iteration=max_iters + extra,
+                    )
+                if final_text.strip():
+                    return self.finish_successful_turn(
+                        ui,
+                        user_text=user_text,
+                        assistant_text=final_text,
+                        touched_paths=touched_paths,
+                        turn_trust=turn_trust,
+                        iteration=max_iters,
+                    )
+                return AgentRunResult(
+                    False,
+                    assistant_text=final_text,
+                    iterations=max_iters,
+                    error=(
+                        "Read turn could not produce a summary (model or context issue). "
+                        "Try /clear, a shorter question, or /ask."
+                    ),
+                )
             return AgentRunResult(
                 False,
                 assistant_text=final_text,
-                iterations=config.MAX_AGENT_ITERATIONS,
-                error=f"Stopped after {config.MAX_AGENT_ITERATIONS} tool steps (safety limit).",
+                iterations=max_iters,
+                error=f"Stopped after {max_iters} tool steps (safety limit).",
             )
         finally:
             ui.end_turn_activity()

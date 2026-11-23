@@ -18,6 +18,7 @@ from config import (
     CONTEXT_WARN_RATIO,
 )
 from core.llm_limits import effective_context_char_limit
+from core.llm_stream_stats import format_token_count
 
 WarnFn = Callable[[str], None] | None
 
@@ -316,7 +317,9 @@ def trim_context(
     before = estimate_message_chars(messages)
     if before <= limit:
         if before >= int(limit * CONTEXT_WARN_RATIO) and on_warn:
-            on_warn(f"Context ~{before // 4}k tok (est.) — nearing limit ({limit // 4}k).")
+            est = format_token_count(before // 4)
+            lim = format_token_count(limit // 4)
+            on_warn(f"Context ~{est} tok (est.) — nearing limit ({lim}).")
         return messages
 
     # Rewriting earlier messages invalidates the server's prompt cache, so trim rarely:

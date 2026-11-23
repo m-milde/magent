@@ -44,19 +44,26 @@ ASK_MODE_TOOL_NAMES = frozenset(
     }
 )
 
+EXPLORE_READ_TOOL_NAMES = ASK_MODE_TOOL_NAMES - frozenset({"run_web_smoke"})
+
 _ALL_TOOL_SCHEMAS: list[dict] | None = None
 
 
-def openai_tool_schemas(*, ask_only: bool = False) -> list[dict]:
+def openai_tool_schemas(
+    *,
+    ask_only: bool = False,
+    include_web_smoke: bool = True,
+) -> list[dict]:
     global _ALL_TOOL_SCHEMAS
     if _ALL_TOOL_SCHEMAS is None:
         _ALL_TOOL_SCHEMAS = _build_tool_schemas()
     if not ask_only:
         return list(_ALL_TOOL_SCHEMAS)
+    allowed = ASK_MODE_TOOL_NAMES if include_web_smoke else EXPLORE_READ_TOOL_NAMES
     return [
         s
         for s in _ALL_TOOL_SCHEMAS
-        if s.get("function", {}).get("name") in ASK_MODE_TOOL_NAMES
+        if s.get("function", {}).get("name") in allowed
     ]
 
 
