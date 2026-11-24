@@ -213,12 +213,18 @@ Open a **new** terminal, then run `magent`. You should see:
 [mAgent] Vision model ready.
 ```
 
-After `/attach`:
+Ways to send an image (Qwen Coder is text-only; VLM describes, coder acts on the summary):
 
-| Your prompt | Behavior |
-|-------------|----------|
-| “describe the image” | Image Q&A — text answer from vision summary, **no** `project_tree` |
-| “fix …” + screenshot | Vision summary + **edit tools** to change the repo |
+- **F2** / **Ctrl+Shift+V** / `/attach` — Windows clipboard
+- **`/attach C:\path\to\file.png`**
+- **Paste in the task** — e.g. `"C:\Users\you\Desktop\shot.png" describe the image` (quotes required if the path has spaces)
+
+| Your prompt | Activity | Behavior |
+|-------------|----------|----------|
+| **describe / read / explain** the image | Image Q&A | Text from vision summary only — **no** `project_tree`, `list_directory`, or shell |
+| **fix / build / use as reference** + screenshot | Screenshot reference | Vision summary + **edit tools** on the project |
+
+Routing uses **your** message only (not words inside the VLM summary), so “describe the image” does not scan an empty repo.
 
 **`/serverlog vision`** — VLM server log. Env is re-read at startup (including Windows `setx` via registry).
 

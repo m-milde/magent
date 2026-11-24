@@ -60,7 +60,7 @@ Or: `magent -w "C:\path\to\your\project"`.
 - **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all, drag-select + `Ctrl+C`); log **does not yank scroll** when you read older lines — scroll to bottom or **End** to follow live output; `Ctrl+Shift+Q` quit
 - **PLAN / ASK / ACT** — `/plan` outline without tools; `/ask` read-only exploration; `/act` edit and run full tools
 - **Dual llama auto-start** — coder **:8080** + optional VLM **:8081** when env is set; one `magent` launch from your project folder
-- **Screenshots / vision bridge** — `Ctrl+Shift+V`, **F2**, or `/attach` (Windows clipboard). VLM describes pixels as text for the coder; **describe image** vs **fix from screenshot** are separate modes
+- **Screenshots / vision bridge** — `Ctrl+Shift+V`, **F2**, `/attach`, or **paste a quoted image path** in the task (`"C:\...\shot.png" describe the image`). VLM on :8081 summarizes once; Qwen Coder gets text. **Describe / read image** = answer only (no `project_tree` or shell). **Fix / build from screenshot** = vision summary + edit tools
 - **Model control** — `/model`, `/model sync` (llama alias or LM Studio load)
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`

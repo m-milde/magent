@@ -64,9 +64,24 @@ Scrolling **up** in the log keeps your place; new lines only auto-scroll when yo
 
 ## Screenshots (text-only coder)
 
-1. Attach image (clipboard).
-2. **Describe only** — e.g. “describe the image” → vision summary in text, no project scan.
-3. **Fix from screenshot** — e.g. “accordion broken when collapsed — fix it” → vision summary + **edit tools**.
+Ways to attach an image (all use the **vision bridge** on :8081 when `MAGENT_VISION_LLAMA_MODEL` is set):
+
+| Method | Example |
+|--------|---------|
+| Clipboard | Win+Shift+S → Copy, then **F2** or `/attach` |
+| File path | `/attach C:\Users\me\Desktop\shot.png` |
+| Path in the task | `"C:\Users\me\Desktop\Screenshot 2026-11-24 204831.png" describe the image` |
+
+Use **double quotes** when the path contains spaces. Desktop/Downloads paths outside the project are OK (copied to `.local-agent/attachments/`).
+
+### What mAgent does with your words
+
+| You say | Activity line | Tools |
+|---------|----------------|-------|
+| **describe / read / explain** the image | Image Q&A — answer from vision summary | **None** — text reply only; does not scan the empty repo |
+| **fix / update / match …** + screenshot | Screenshot bug reference | **edit_file**, etc. |
+
+After Enter you should see `Loaded 1 image(s) from your message` when a path was detected, then `Describing image(s) with vision model…`.
 
 Check **`/status`** for `Vision bridge: … @ http://127.0.0.1:8081`.
 

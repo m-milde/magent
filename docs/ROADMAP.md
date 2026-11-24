@@ -39,6 +39,8 @@ Positioning: **local coding agent (llama-server + optional VLM) that proves disk
 | **Vision bridge** | VLM describes `/attach` for text-only coders — `core/vision_bridge.py`, `MAGENT_VISION_*` |
 | **Dual llama auto-start** | Coder :8080 + VLM :8081 — `MAGENT_VISION_LLAMA_MODEL`, `core/llama_server.ensure_all_running` |
 | **Vision turn modes** | Image Q&A vs screenshot bug-fix (edit tools) — `intent_signals.user_vision_qa_intent` |
+| **Pasted image paths** | Quoted `C:\…\file.png` in task text — `core/image_ref_paths.py` |
+| **Vision Q&A routing** | Describe/read intent from user line only (not VLM summary keywords) — `user_message_part` |
 | **apply_patch fuzzy** | Blank context wildcard, remove-line anchor, relaxed whitespace — `tools/patch_apply.py` |
 | **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
 | **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |

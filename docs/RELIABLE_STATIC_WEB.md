@@ -38,7 +38,7 @@ After a successful turn you should see:
 
 Text coders still get **HTML lint**, **DOM layout orphan** checks, and optional **contrast** smoke without a VLM. Contrast failures name a **selector** — the agent should not rewrite `body` unless the failure says so.
 
-**Attach:** “describe image” = text-only Q&A; “fix bug” + screenshot = vision summary + edits. **`/status`** shows vision bridge when configured.
+**Images:** F2, `/attach`, or `"C:\path\shot.png" describe the image` in the task (quoted paths with spaces). “Describe / read image” = **Image Q&A** (no project scan). “Fix …” + screenshot = vision summary + edits. Intent uses your words only, not the VLM summary text. **`/status`** shows vision bridge when configured.
 
 ---
 

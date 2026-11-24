@@ -1164,7 +1164,13 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
       <li>Optional on 4&nbsp;GB GPU: <code>setx MAGENT_VISION_LLAMA_ARGS "--jinja -c 4096 -ngl 10"</code></li>
       <li>New terminal → <code>magent</code> from your <b>project folder</b>. Expect <i>Vision model ready.</i> Check <code>/status</code> for the vision bridge.</li>
     </ol>
-    <p><b>Attach:</b> “describe the image” → text answer from the VLM; “fix …” + screenshot → vision summary + file edits. Full reference: <code>docs/LLAMA_SERVER.md</code> (Coder + vision).</p>
+    <p><b>Images:</b> F2 or <code>/attach</code> (clipboard), <code>/attach C:\path\file.png</code>, or paste a <b>quoted</b> path in your task — e.g. <code>"C:\Users\you\Desktop\shot.png" describe the image</code>. The VLM on :8081 summarizes; Qwen Coder reads that text.</p>
+    <div class="table-wrap"><table>
+      <tr><th>You ask</th><th>Result</th></tr>
+      <tr><td><b>describe / read / explain</b> the image</td><td>Text answer only — mAgent does <b>not</b> run <code>project_tree</code> or shell on the repo</td></tr>
+      <tr><td><b>fix / match layout / update</b> using a screenshot</td><td>Vision summary + file edit tools</td></tr>
+    </table></div>
+    <p class="muted">Full reference: <code>docs/LLAMA_SERVER.md</code> · <code>docs/QUICKSTART.md</code> (Screenshots).</p>
   </section>
 
   <section class="card" id="llama-help">
@@ -1231,7 +1237,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
       <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
-      <tr><td><code>/attach</code></td><td>Clipboard image (Windows) — describe vs fix; see <a href="#llama-vision">Coder + VLM</a></td></tr>
+      <tr><td><code>/attach</code></td><td>Clipboard or file path; or paste <code>"C:\…\shot.png" describe the image</code> in the task — see <a href="#llama-vision">Coder + VLM</a></td></tr>
       <tr><td><code>/settings</code></td><td>Trust gates, browser smoke, <code>smoke_vision_on_edit</code>, contrast, …</td></tr>
       <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>llama-server, vision bridge, <b>tool API smoke</b>, Playwright, toolchain</td></tr>
       <tr><td><code>/serverlog</code> · <code>/serverlog vision</code></td><td>Coder or VLM llama-server log (when auto-started)</td></tr>

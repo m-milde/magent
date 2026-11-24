@@ -413,9 +413,10 @@ class AgentUI:
 | `/plan` | Toggle PLAN (outline, no tools) |
 | `/ask` | Toggle ASK (read-only tools; explains / explores) |
 | `/act` | ACT mode — full tools (execute a plan or apply fixes) |
-| `/attach <path>` | Image with next message (vision model) |
+| `/attach <path>` | Image with next message (vision bridge) |
 | `/attach clipboard` | Windows screenshot from clipboard |
 | `/attach clear` | Drop pending images |
+| *(in task text)* | `"C:\path\file.png" describe the image` — quoted path + intent (see QUICKSTART) |
 | `/workspace [path]` | Show or change workspace |
 | `/permissions` | Cycle read-only → edit → full (shell needs **full**) |
 | `/clear` | Clear conversation |
