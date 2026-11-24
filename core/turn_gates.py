@@ -20,7 +20,11 @@ from core.read_before_edit import (
     read_before_edit_nudge,
 )
 from core.turn_completion import DeliveryGateReport, TurnTrustReport
-from core.intent_signals import user_minimal_edit_scope, user_wants_smoke_driven_fixes
+from core.intent_signals import (
+    user_minimal_edit_scope,
+    user_scoped_edit_turn,
+    user_wants_smoke_driven_fixes,
+)
 from core.turn_integrity import (
     collect_target_paths,
     delivery_gate_issues,
@@ -336,8 +340,11 @@ def run_web_smoke_gate(
 ) -> GateStepResult:
     if not config.BUILTIN_WEB_SMOKE_ENABLED or not touched_paths:
         return GateStepResult("proceed")
-    if user_minimal_edit_scope(user_text):
+    if user_minimal_edit_scope(user_text) or user_scoped_edit_turn(user_text, workspace):
         turn_trust.web_smoke = "skipped"
+        ui.activity_note(
+            "Web smoke skipped — not in your prompt (use /smoke or ask for contrast/theme)."
+        )
         return GateStepResult("proceed")
     web_smoke = evaluate_builtin_web_smoke(
         workspace,

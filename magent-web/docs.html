@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mAgent — short documentation</title>
+  <meta name="description" content="Short protocol for mAgent: kit install, llama-server, launch, modes, and trust gates.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="atmosphere" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <div class="page">
+    <header class="nav">
+      <div class="nav-inner">
+        <a class="brand" href="index.html" aria-label="mAgent home">
+          <img src="assets/magent.png" alt="mAgent">
+        </a>
+        <ul class="nav-links">
+          <li><a href="index.html#capabilities">Capabilities</a></li>
+          <li><a class="keep" href="docs.html">Docs</a></li>
+          <li><a class="ghost keep" href="https://github.com/mmilde-tech/magent" rel="noopener">GitHub</a></li>
+          <li><a class="btn btn-solid" href="index.html#start">Get started</a></li>
+        </ul>
+      </div>
+    </header>
+
+    <main id="main" class="doc-page wrap">
+      <p class="kicker">Protocol</p>
+      <h1>Short documentation</h1>
+      <p class="lead">
+        mAgent is a fully local coding agent: Qwen Coder on llama-server, optional VLM,
+        workspace tools, and trust gates. This page is the working subset.
+        The repo holds the long form.
+      </p>
+
+      <section class="doc-block">
+        <h2>What you run</h2>
+        <p>
+          A Python 3.11+ app with a Textual UI (or <code>--classic</code> Rich UI).
+          You launch it from a <strong>project folder</strong>. That folder is the workspace.
+          The model never has to leave <code>127.0.0.1</code>.
+        </p>
+      </section>
+
+      <section class="doc-block">
+        <h2>Install — mAgent Kit (Windows)</h2>
+        <p>One portable folder. No <code>setx</code>. Models live beside the repo, not inside git.</p>
+        <ol>
+          <li>Clone <a href="https://github.com/mmilde-tech/magent">github.com/mmilde-tech/magent</a> into a path without spaces, e.g. <code>C:\tools\magent-kit\magent</code>.</li>
+          <li>From that folder: <code>.\kit\setup-kit.ps1</code> then <code>.\kit\bootstrap-llama.ps1</code>.</li>
+          <li>Drop a Qwen Coder GGUF into <code>models\coder\</code>. Optional: Qwen2.5-VL + <code>mmproj</code> into <code>models\vision\</code>.</li>
+          <li>From any project: <code>Launch-Magent.cmd</code>.</li>
+        </ol>
+        <pre class="code"><button class="btn btn-ghost btn-tiny copy" type="button" data-copy="git clone https://github.com/mmilde-tech/magent.git&#10;cd magent&#10;.\kit\setup-kit.ps1&#10;.\kit\bootstrap-llama.ps1">copy</button>git clone https://github.com/mmilde-tech/magent.git
+cd magent
+.\kit\setup-kit.ps1
+.\kit\bootstrap-llama.ps1</pre>
+        <p class="note">llama-server is the default. Qwen Coder tool calls match mAgent. LM Studio on <code>:1234</code> is a fallback if llama env vars are unset.</p>
+      </section>
+
+      <section class="doc-block">
+        <h2>Daily command</h2>
+        <pre class="code"><button class="btn btn-ghost btn-tiny copy" type="button" data-copy="cd C:\projects\my-site&#10;magent">copy</button>cd C:\projects\my-site
+magent</pre>
+        <p>Or <code>magent -w "C:\path\to\project"</code>. <code>--classic</code> for the inline UI. <code>--resume ID</code> to restore a session.</p>
+      </section>
+
+      <section class="doc-block">
+        <h2>Modes and keys</h2>
+        <table class="commands">
+          <thead>
+            <tr><th>Command / key</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr><td>/plan</td><td>Outline. No tools.</td></tr>
+            <tr><td>/ask</td><td>Read-only exploration.</td></tr>
+            <tr><td>/act</td><td>Edit, patch, shell (FULL permission).</td></tr>
+            <tr><td>/status</td><td>Model, vision, gates, toolchain.</td></tr>
+            <tr><td>/attach · F2 · Ctrl+Shift+V</td><td>Screenshot. Quoted <code>"C:\…\shot.png"</code> in the task also works.</td></tr>
+            <tr><td>/undo</td><td>Revert the last turn’s writes.</td></tr>
+            <tr><td>/settings</td><td>Toggle gates and smoke. Saved under <code>.local-agent/</code>.</td></tr>
+            <tr><td>/diff path</td><td>Unified diff anytime.</td></tr>
+            <tr><td>Ctrl+Shift+Q</td><td>Quit. Ctrl+Q is often captured by VS Code / Cursor.</td></tr>
+            <tr><td>End</td><td>Resume following the log after you scroll up.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="doc-block">
+        <h2>Trust gates, in one paragraph</h2>
+        <p>
+          When the model tries to stop, mAgent collects every path it wrote or patched.
+          Syntax must pass. A page task must deliver <code>index.html</code>, not only assets.
+          A “fixed it” message without a write is blocked. Optional Playwright smoke
+          and <code>tsc --noEmit</code> run when the project warrants them.
+          Subjective vision notes are advisory. The disk is the source of truth.
+        </p>
+      </section>
+
+      <section class="doc-block">
+        <h2>Vision, in one paragraph</h2>
+        <p>
+          Text-only Qwen Coder does not see pixels. If <code>MAGENT_VISION_LLAMA_MODEL</code> is set,
+          a second llama-server on <code>:8081</code> describes the still once; the coder gets text.
+          “Describe / read this image” is Q&amp;A only. “Fix / match this screenshot” opens edit tools.
+        </p>
+      </section>
+
+      <section class="doc-block">
+        <h2>Long form in the repo</h2>
+        <p class="doc-links" style="margin-top:0">
+          <a href="https://github.com/mmilde-tech/magent">GitHub</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/README.md">README</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/docs/QUICKSTART.md">QUICKSTART</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/docs/MAGENT_KIT.md">MAGENT_KIT</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/docs/LLAMA_SERVER.md">LLAMA_SERVER</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/docs/TRUST_AND_VERIFICATION.md">TRUST_AND_VERIFICATION</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/docs/RELIABLE_STATIC_WEB.md">RELIABLE_STATIC_WEB</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/SETUP_GUIDE.html">SETUP_GUIDE.html</a>
+        </p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="foot-inner wrap">
+        <span>© <span id="y">2026</span> M.Milde · Free Use License v1.0</span>
+        <nav>
+          <a href="index.html">Home</a>
+          <a href="https://github.com/mmilde-tech/magent" rel="noopener">GitHub</a>
+          <a href="https://github.com/mmilde-tech/magent/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+    </footer>
+  </div>
+  <script src="js/site.js"></script>
+</body>
+</html>

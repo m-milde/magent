@@ -79,7 +79,9 @@ VISION_FIX_USER_SUFFIX = """
 ---
 [mAgent screenshot reference] A **[Vision summary of attached image(s)]** block describes what the screenshot shows.
 - Treat it as the bug report: find the related HTML/CSS/JS and **fix the project** with edit tools.
-- Do not only redescribe the image; implement what the user asked (visible in their message + the summary)."""
+- Do not only redescribe the image; implement what the user asked (visible in their message + the summary).
+- Do **not** call run_web_smoke or chase contrast/theme/a11y unless the user named them in this message.
+- Ignore smoke/contrast warnings; finish the screenshot task first."""
 
 
 def augment_user_text_for_vision_fix(user_text: str) -> str:

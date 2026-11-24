@@ -570,6 +570,9 @@ class AgentSession:
             user_content = augment_user_text_for_vision_qa(user_content)
         elif vision_fix_turn and isinstance(user_content, str):
             user_content = augment_user_text_for_vision_fix(user_content)
+            scope = turn_scope_user_suffix(user_text, self.workspace)
+            if scope and scope.strip() not in user_content:
+                user_content = user_content.rstrip() + scope
         elif read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
         elif scoped_edit_turn and isinstance(user_content, str):
@@ -581,7 +584,7 @@ class AgentSession:
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
-        include_smoke = user_wants_smoke_driven_fixes(user_text)
+        include_smoke = user_wants_smoke_driven_fixes(user_text) and not vision_fix_turn
         tools = (
             None
             if vision_qa_turn
@@ -1025,14 +1028,21 @@ class AgentSession:
                                         err = str(result.get("error") or "")
                                         rel = rel_path.strip() if rel_path else tool_path
                                         if result.get("no_op"):
+                                            extra = (
+                                                ""
+                                                if user_scoped_edit_turn(user_text, self.workspace)
+                                                or vision_fix_turn
+                                                else (
+                                                    " If browser smoke still fails, edit different lines — "
+                                                    "e.g. :root CSS variables (--color-*), or the selector "
+                                                    "named in run_web_smoke output. Then run_web_smoke."
+                                                )
+                                            )
                                             push_guidance(
                                                 self.messages,
                                                 f"edit_file no_op on {rel}: that block is already on disk. "
-                                                "Do not repeat the same old_string/new_string. If browser "
-                                                "smoke still fails, edit different lines — e.g. :root "
-                                                "CSS variables (--color-*), or the selector named in "
-                                                "run_web_smoke output (not a different class name). "
-                                                "Then run_web_smoke.",
+                                                "Do not repeat the same old_string/new_string."
+                                                f"{extra}",
                                             )
                                         elif "old_string not found" in err:
                                             push_guidance(
@@ -1068,29 +1078,32 @@ class AgentSession:
                             and result.get("passed") is False
                         ):
                             turn_trust.web_smoke = "failed"
-                            ui.status(
-                                "Browser smoke: issues found — fix before claiming done."
-                            )
-                            err_blob = json.dumps(result, ensure_ascii=False).lower()
-                            if user_wants_smoke_driven_fixes(user_text) and "contrast" in err_blob:
-                                from core.smoke_guidance import smoke_midturn_guidance
-
-                                push_guidance(
-                                    self.messages,
-                                    smoke_midturn_guidance(
-                                        user_text, contrast_in_report=True
-                                    ),
+                            smoke_in_scope = include_smoke and not vision_fix_turn
+                            if smoke_in_scope:
+                                ui.status(
+                                    "Browser smoke: issues found — fix before claiming done."
                                 )
-                                self.trim_messages(ui)
-                            elif not user_wants_smoke_driven_fixes(user_text):
-                                from core.smoke_guidance import smoke_midturn_guidance
+                                err_blob = json.dumps(result, ensure_ascii=False).lower()
+                                if user_wants_smoke_driven_fixes(user_text) and "contrast" in err_blob:
+                                    from core.smoke_guidance import smoke_midturn_guidance
 
+                                    push_guidance(
+                                        self.messages,
+                                        smoke_midturn_guidance(
+                                            user_text, contrast_in_report=True
+                                        ),
+                                    )
+                                    self.trim_messages(ui)
+                            else:
+                                ui.status(
+                                    "Browser smoke noted issues — out of scope for this task."
+                                )
                                 push_guidance(
                                     self.messages,
-                                    smoke_midturn_guidance(
-                                        user_text, contrast_in_report=False
-                                    )
-                                    + "\nDo not start a broad QA fix loop — finish the user’s task.",
+                                    "[mAgent] Smoke/contrast is not part of this prompt "
+                                    "(screenshot fix or scoped edit). Ignore contrast/theme "
+                                    "failures and finish what the user asked. Run /smoke "
+                                    "later if they want QA.",
                                 )
                                 self.trim_messages(ui)
                         ui.tool_result(name, result)

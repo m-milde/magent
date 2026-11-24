@@ -58,7 +58,13 @@ def openai_tool_schemas(
     if _ALL_TOOL_SCHEMAS is None:
         _ALL_TOOL_SCHEMAS = _build_tool_schemas()
     if not ask_only:
-        return list(_ALL_TOOL_SCHEMAS)
+        if include_web_smoke:
+            return list(_ALL_TOOL_SCHEMAS)
+        return [
+            s
+            for s in _ALL_TOOL_SCHEMAS
+            if s.get("function", {}).get("name") != "run_web_smoke"
+        ]
     allowed = ASK_MODE_TOOL_NAMES if include_web_smoke else EXPLORE_READ_TOOL_NAMES
     return [
         s
