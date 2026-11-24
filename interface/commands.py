@@ -280,15 +280,26 @@ def handle_slash_command(
     if cmd == "/serverlog":
         from core import llama_server
 
-        count = int(args[0]) if args and args[0].isdigit() else 30
-        tail = llama_server.log_tail(count)
+        vision = False
+        count = 30
+        if args:
+            if args[0].lower() in ("vision", "vlm"):
+                vision = True
+                if len(args) > 1 and args[1].isdigit():
+                    count = int(args[1])
+            elif args[0].isdigit():
+                count = int(args[0])
+                if len(args) > 1 and args[1].lower() in ("vision", "vlm"):
+                    vision = True
+        tail = llama_server.log_tail(count, vision=vision)
+        path = llama_server.VISION_LOG_PATH if vision else llama_server.LOG_PATH
+        label = "vision llama-server" if vision else "llama-server"
         if not tail:
             ui.status(
-                f"No llama-server log at {llama_server.LOG_PATH} "
-                "(only written when mAgent starts llama-server itself)."
+                f"No {label} log at {path} (only written when mAgent starts the server)."
             )
             return CommandResult(True)
-        ui.status(f"llama-server log — last {count} lines ({llama_server.LOG_PATH}):")
+        ui.status(f"{label} log — last {count} lines ({path}):")
         for line in tail.splitlines():
             ui.status(f"  {line}")
         return CommandResult(True)
@@ -529,7 +540,10 @@ def handle_slash_command(
             return CommandResult(True)
         assert path is not None
         session.pending_images.append(path)
-        ui.status(f"Attached {path.name} — sent with your next message (use Gemma 4 / VLM for vision).")
+        ui.status(
+            f"Attached {path.name} — sent with your next message "
+            f"(vision bridge via MAGENT_VISION_LLAMA_MODEL / :8081)."
+        )
         return CommandResult(True)
 
     if cmd == "/permissions":

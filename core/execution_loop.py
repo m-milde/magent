@@ -26,7 +26,11 @@ from core.context_manager import estimate_message_chars, repair_tool_arguments, 
 from core.llm_errors import friendly_llm_error
 from core.turn_repair import cap_tool_result, repair_orphan_tool_calls, sanitize_tool_history
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
-from core.conversation import augment_user_text_for_read_turn, build_system_prompt_for_turn
+from core.conversation import (
+    augment_user_text_for_read_turn,
+    augment_user_text_for_vision_qa,
+    build_system_prompt_for_turn,
+)
 from core.persist_ui import PersistResult
 from core.read_before_edit import (
     ReadBeforeEditGateReport,
@@ -61,7 +65,9 @@ from core.turn_gates import (
 from core.turn_guidance import push_guidance
 from core.intent_signals import (
     turn_scope_user_suffix,
+    user_minimal_edit_scope,
     user_read_only_intent,
+    user_vision_qa_intent,
     user_scoped_edit_turn,
     user_visual_qa_intent,
     user_wants_smoke_driven_fixes,
@@ -74,6 +80,7 @@ from core.turn_integrity import (
     work_claim_without_disk_edit,
 )
 from core.vision import build_user_content, model_supports_vision
+from core.vision_bridge import apply_vision_bridge_for_text_model, vision_bridge_configured
 from core.tool_registry import ToolContext, execute_tool, openai_tool_schemas
 from interface.terminal_ui import AgentUI
 from memory.session_memory import SessionRecord
@@ -504,21 +511,34 @@ class AgentSession:
             kind=vision_meta.kind if vision_meta else None,
             capabilities=list(vision_meta.capabilities) if vision_meta else None,
         )
+        vision_bridged = False
         if image_paths and not use_vision:
-            ui.error(
-                "Current model may not support images. Use a VLM (e.g. Gemma 4) or /attach only as reference text."
+            if vision_bridge_configured():
+                ui.activity_note("Describing image(s) with vision model for the coder…")
+            user_text, image_paths, v_status, v_err = apply_vision_bridge_for_text_model(
+                user_text, image_paths
             )
-            names = ", ".join(p.name for p in image_paths)
-            user_text = f"{user_text}\n\n[Attached images not sent — vision unsupported: {names}]"
-            image_paths = []
+            if v_err:
+                ui.error(f"Vision bridge: {v_err[:220]}")
+            if v_status:
+                ui.status(v_status)
+                vision_bridged = True
 
-        read_only_turn = self.ask_mode or user_read_only_intent(user_text, self.workspace)
-        tool_free_turn = self.ask_mode or read_only_turn
+        vision_qa_turn = vision_bridged and user_vision_qa_intent(
+            user_text, vision_summary_in_message=vision_bridged
+        )
+        read_only_turn = (
+            self.ask_mode or user_read_only_intent(user_text, self.workspace)
+        ) and not vision_qa_turn
+        tool_free_turn = self.ask_mode or read_only_turn or vision_qa_turn
         scoped_edit_turn = user_scoped_edit_turn(user_text, self.workspace)
+        minimal_edit_turn = user_minimal_edit_scope(user_text, self.workspace)
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
-        if read_only_turn and not self.ask_mode and isinstance(user_content, str):
+        if vision_qa_turn and isinstance(user_content, str):
+            user_content = augment_user_text_for_vision_qa(user_content)
+        elif read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
         elif scoped_edit_turn and isinstance(user_content, str):
             scope = turn_scope_user_suffix(user_text, self.workspace)
@@ -530,9 +550,13 @@ class AgentSession:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
         include_smoke = user_wants_smoke_driven_fixes(user_text)
-        tools = openai_tool_schemas(
-            ask_only=read_only_turn,
-            include_web_smoke=include_smoke,
+        tools = (
+            None
+            if vision_qa_turn
+            else openai_tool_schemas(
+                ask_only=read_only_turn,
+                include_web_smoke=include_smoke,
+            )
         )
         effective_perm = (
             PermissionMode.READ_ONLY if read_only_turn else self.permission
@@ -545,9 +569,15 @@ class AgentSession:
         )
         if self.ask_mode:
             ui.activity_note("Ask mode — read-only tools (use /act to edit)")
+        elif vision_qa_turn:
+            ui.activity_note("Image Q&A — answer from vision summary (no project scan)")
         elif read_only_turn:
             ui.activity_note(
                 "Read/explain request — no file edits this turn (ask for a change to edit)"
+            )
+        elif minimal_edit_turn:
+            ui.activity_note(
+                "Minimal change — stop after the edit succeeds; no extra fixes this turn"
             )
         elif scoped_edit_turn:
             ui.activity_note(
@@ -572,12 +602,16 @@ class AgentSession:
         last_tool_signature = ""
         repeat_streak = 0
         repeat_nudge_sent = False
+        minimal_edit_nudge_sent = False
         turn_change_start = len(self.backups.changes)
-        max_iters = (
-            config.MAX_READ_TURN_ITERATIONS
-            if read_only_turn
-            else config.MAX_AGENT_ITERATIONS
-        )
+        if minimal_edit_turn:
+            max_iters = config.MAX_MINIMAL_EDIT_ITERATIONS
+        elif vision_qa_turn:
+            max_iters = min(6, config.MAX_READ_TURN_ITERATIONS)
+        elif read_only_turn:
+            max_iters = config.MAX_READ_TURN_ITERATIONS
+        else:
+            max_iters = config.MAX_AGENT_ITERATIONS
 
         ui.begin_turn_activity()
         try:
@@ -927,6 +961,18 @@ class AgentSession:
                                 if result.get("success"):
                                     touched_paths.add(rel_path.strip())
                                     successful_edits += 1
+                                    if (
+                                        minimal_edit_turn
+                                        and not minimal_edit_nudge_sent
+                                    ):
+                                        minimal_edit_nudge_sent = True
+                                        push_guidance(
+                                            self.messages,
+                                            "Minimal-change task: the edit succeeded on disk. "
+                                            "Reply done in chat and do not call more tools — "
+                                            "no contrast, theme, or other fixes this turn.",
+                                        )
+                                        self.trim_messages(ui)
                                 else:
                                     failed_edits.append(
                                         {
@@ -1386,9 +1432,15 @@ class AgentSession:
             capabilities=list(vision_meta.capabilities) if vision_meta else None,
         )
         if image_paths and not use_vision:
-            ui.error("Images need a VLM model (e.g. Gemma 4). Names attached as text only.")
-            user_text = f"{user_text}\n\n[Images: {', '.join(p.name for p in image_paths)}]"
-            image_paths = []
+            if vision_bridge_configured():
+                ui.activity_note("Describing image(s) with vision model for the coder…")
+            user_text, image_paths, v_status, v_err = apply_vision_bridge_for_text_model(
+                user_text, image_paths
+            )
+            if v_err:
+                ui.error(f"Vision bridge: {v_err[:220]}")
+            if v_status:
+                ui.status(v_status)
 
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text

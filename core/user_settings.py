@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -80,7 +81,7 @@ SETTING_REGISTRY: list[SettingSpec] = [
         "int",
         "Steps / turn",
         "Trust gates",
-        int_choices=(15, 20, 30, 40, 50),
+        int_choices=(15, 20, 30, 40, 50, 60),
     ),
     SettingSpec(
         "syntax_retries",
@@ -181,6 +182,11 @@ _CONFIG_DEFAULTS: dict[str, Any] = {
     s.config_name: getattr(config, s.config_name) for s in SETTING_REGISTRY
 }
 
+# Persisted /settings values must not override explicit MAGENT_* env (setx, power profile).
+_ENV_WINS_FOR_SETTING_KEY: dict[str, str] = {
+    "max_iterations": "MAGENT_MAX_AGENT_ITERATIONS",
+}
+
 
 def reset_to_defaults() -> None:
     for spec in SETTING_REGISTRY:
@@ -214,6 +220,9 @@ def load_and_apply() -> None:
     for key, value in saved.items():
         spec = by_key.get(key)
         if not spec:
+            continue
+        env_name = _ENV_WINS_FOR_SETTING_KEY.get(key)
+        if env_name and os.environ.get(env_name, "").strip():
             continue
         try:
             _apply_value(spec, value)

@@ -40,6 +40,16 @@ _I18N_EDIT = re.compile(
     r")\b"
 )
 
+_IMAGE_QA = re.compile(
+    r"(?iu)\b("
+    r"describe\s+(the\s+)?(image|screenshot|picture|photo|screen(shot)?|snap)|"
+    r"what(?:'s|\s+is)\s+(in|on)\s+(the\s+)?(image|screenshot|picture|screen)|"
+    r"explain\s+(the\s+)?(image|screenshot|picture)|"
+    r"summarize\s+(the\s+)?(image|screenshot)"
+    r")"
+)
+_VISION_SUMMARY_MARKER = "[Vision summary"
+
 _PROJECT_READ = re.compile(
     r"(?iu)\b("
     r"read\s+(the\s+)?(whole\s+)?(simple\s+)?(test\s+)?project\b|"
@@ -155,9 +165,29 @@ def is_pure_question(text: str) -> bool:
     return not (paths_in_message(text) or has_structural_markup_cue(text))
 
 
+def user_vision_qa_intent(user_text: str, *, vision_summary_in_message: bool = False) -> bool:
+    """Screenshot / attach describe — answer from vision text, not project_tree."""
+    if not user_text:
+        return False
+    if _IMAGE_QA.search(user_text):
+        return True
+    if _VISION_SUMMARY_MARKER in user_text and _I18N_READ.search(user_text):
+        if _PROJECT_READ.search(user_text):
+            return False
+        if re.search(r"(?iu)\b(image|screenshot|picture|attach)\b", user_text):
+            return True
+    if vision_summary_in_message and (
+        _IMAGE_QA.search(user_text) or re.search(r"(?iu)\[screenshot", user_text)
+    ):
+        return True
+    return False
+
+
 def user_read_only_intent(user_text: str, workspace: Path | None = None) -> bool:
     """Structural read/explain — works without English-only verbs."""
     if not user_text or user_fix_intent(user_text):
+        return False
+    if user_vision_qa_intent(user_text):
         return False
     if _I18N_EDIT.search(user_text) or has_structural_markup_cue(user_text):
         return False
@@ -231,7 +261,49 @@ def user_scoped_edit_turn(user_text: str, workspace: Path | None = None) -> bool
     return not user_wants_smoke_driven_fixes(user_text)
 
 
+_MINIMAL_EDIT = re.compile(
+    r"(?iu)\b("
+    r"only\s+remove|just\s+remove|only\s+delete|just\s+delete|"
+    r"only\s+drop|just\s+drop|"
+    r"nothing\s+else|do\s+not\s+change\s+anything\s+else|don't\s+change\s+anything\s+else|"
+    r"single\s+property|one\s+property|one\s+rule|one\s+line|"
+    r"minimal\s+change|surgical\s+change|small\s+change\s+only"
+    r")\b"
+)
+
+
+def user_minimal_edit_scope(user_text: str, workspace: Path | None = None) -> bool:
+    """One surgical file tweak — finish after success, no collateral fixes."""
+    if not user_text or user_read_only_intent(user_text, workspace):
+        return False
+    if not user_has_edit_intent(user_text, workspace):
+        return False
+    if user_wants_smoke_driven_fixes(user_text):
+        return False
+    if _MINIMAL_EDIT.search(user_text):
+        return True
+    if re.search(
+        r"(?iu)\b(remove|delete|drop)\b[\w\s\-:]{0,48}\b(property|declaration|rule|line)\b",
+        user_text,
+    ):
+        return True
+    return False
+
+
+def turn_minimal_edit_suffix(user_text: str, workspace: Path | None = None) -> str:
+    if not user_minimal_edit_scope(user_text, workspace):
+        return ""
+    return (
+        "\n\n---\n"
+        "[mAgent minimal change] One surgical edit only. After it succeeds on disk, "
+        "reply done with a one-line summary and do not call any more tools. "
+        "Do not fix contrast, theme, validation warnings, or other properties."
+    )
+
+
 def turn_scope_user_suffix(user_text: str, workspace: Path | None = None) -> str:
+    if user_minimal_edit_scope(user_text, workspace):
+        return turn_minimal_edit_suffix(user_text, workspace)
     if not user_scoped_edit_turn(user_text, workspace):
         return ""
     return (

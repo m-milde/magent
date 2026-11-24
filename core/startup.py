@@ -9,6 +9,7 @@ import argparse
 import os
 from pathlib import Path
 
+import config
 from config import (
     AUTO_ANALYZE_ON_START,
     AppConfig,
@@ -78,6 +79,7 @@ def bootstrap(
     from core.user_settings import load_and_apply
 
     load_and_apply()
+    config.refresh_vision_settings()
     ensure_global_memory()
 
     workspace = resolve_startup_workspace(args.workspace)
@@ -85,7 +87,7 @@ def bootstrap(
 
     cli_read_only = bool(args.read_only)
     permission = PermissionMode.READ_ONLY if cli_read_only else PermissionMode.EDIT
-    server_err = llama_server.ensure_running(status_cb)
+    server_err = llama_server.ensure_all_running(status_cb)
     if server_err:
         return None, None, None, None, False, server_err
     online = lmstudio.is_reachable()

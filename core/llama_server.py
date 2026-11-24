@@ -21,15 +21,20 @@ from urllib.parse import urlparse
 import config
 
 LOG_PATH = config.AGENT_STATE_DIR / "llama-server.log"
+VISION_LOG_PATH = config.AGENT_STATE_DIR / "llama-vision-server.log"
 
 _proc: subprocess.Popen | None = None
+_vision_proc: subprocess.Popen | None = None
 _job_handle = None
+_vision_job_handle = None
+_atexit_registered = False
 
 
-def _health_status() -> int | None:
+def _health_status(host: str | None = None) -> int | None:
     """HTTP status of /health (200 ready, 503 loading), or None when nothing listens."""
+    base = (host or config.LM_STUDIO_HOST).rstrip("/")
     try:
-        with urllib.request.urlopen(f"{config.LM_STUDIO_HOST}/health", timeout=2) as resp:
+        with urllib.request.urlopen(f"{base}/health", timeout=2) as resp:
             return resp.status
     except urllib.error.HTTPError as exc:
         return exc.code
@@ -37,17 +42,18 @@ def _health_status() -> int | None:
         return None
 
 
-def log_tail(lines: int = 12) -> str:
+def log_tail(lines: int = 12, *, vision: bool = False) -> str:
+    path = VISION_LOG_PATH if vision else LOG_PATH
     try:
-        text = LOG_PATH.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
     return "\n".join(text.strip().splitlines()[-lines:])
 
 
-def _kill_with_parent(proc: subprocess.Popen) -> None:
+def _kill_with_parent(proc: subprocess.Popen, *, vision: bool = False) -> None:
     """Windows: put the server in a job object so it dies even if the terminal is closed."""
-    global _job_handle
+    global _job_handle, _vision_job_handle
     if os.name != "nt":
         return
     try:
@@ -111,30 +117,99 @@ def _kill_with_parent(proc: subprocess.Popen) -> None:
             job, job_object_extended_limit_information, ctypes.byref(info), ctypes.sizeof(info)
         )
         kernel32.AssignProcessToJobObject(job, int(proc._handle))  # type: ignore[attr-defined]
-        _job_handle = job
+        if vision:
+            _vision_job_handle = job
+        else:
+            _job_handle = job
     except Exception:
         pass
 
 
+def _terminate(proc: subprocess.Popen | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def stop_vision() -> None:
+    global _vision_proc
+    _terminate(_vision_proc)
+    _vision_proc = None
+
+
 def stop() -> None:
     global _proc
-    if _proc is None or _proc.poll() is not None:
-        _proc = None
-        return
-    _proc.terminate()
-    try:
-        _proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        _proc.kill()
+    _terminate(_proc)
     _proc = None
 
 
+def stop_all() -> None:
+    stop_vision()
+    stop()
+
+
+def _register_atexit() -> None:
+    global _atexit_registered
+    if _atexit_registered:
+        return
+    atexit.register(stop_all)
+    _atexit_registered = True
+
+
+def _spawn_server(cmd: list[str], log_path: Path, *, vision: bool) -> subprocess.Popen:
+    global _proc, _vision_proc
+    config.AGENT_STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            cwd=str(Path(cmd[0]).parent),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    _kill_with_parent(proc, vision=vision)
+    if vision:
+        _vision_proc = proc
+    else:
+        _proc = proc
+    _register_atexit()
+    return proc
+
+
+def _coder_ready() -> bool:
+    return _health_status(config.LM_STUDIO_HOST) == 200
+
+
+def _vision_ready() -> bool:
+    if not config.VISION_LLAMA_ENABLED:
+        return True
+    return _health_status(config.VISION_LM_HOST) == 200
+
+
 def ensure_running(status_cb: Callable[[str], None] | None = None) -> str | None:
-    """Start llama-server when configured and not already up. Returns an error message or None."""
-    global _proc
+    """Start coding llama-server when configured. Vision is not started (used in unit tests)."""
+    return _ensure_servers(status_cb, include_vision=False)
+
+
+def ensure_all_running(status_cb: Callable[[str], None] | None = None) -> str | None:
+    """Start coder + optional vision llama-server. Used at mAgent startup."""
+    return _ensure_servers(status_cb, include_vision=True)
+
+
+def _ensure_servers(
+    status_cb: Callable[[str], None] | None,
+    *,
+    include_vision: bool,
+) -> str | None:
+    global _proc, _vision_proc
     if not config.LLAMA_SERVER_ENABLED:
         return None
-    if _health_status() == 200:
+    if _coder_ready() and (not include_vision or _vision_ready()):
         return None
 
     exe = Path(config.LLAMA_SERVER_EXE)
@@ -144,9 +219,19 @@ def ensure_running(status_cb: Callable[[str], None] | None = None) -> str | None
     if not model.is_file():
         return f"Model file not found: {model} (check MAGENT_LLAMA_MODEL)."
 
+    vision_model: Path | None = None
+    vision_mmproj: Path | None = None
+    if include_vision and config.VISION_LLAMA_ENABLED:
+        vision_model = Path(config.VISION_LLAMA_MODEL_PATH)
+        vision_mmproj = Path(config.VISION_LLAMA_MMPROJ)
+        if not vision_model.is_file():
+            return f"Vision model not found: {vision_model} (check MAGENT_VISION_LLAMA_MODEL)."
+        if not vision_mmproj.is_file():
+            return f"Vision mmproj not found: {vision_mmproj} (check MAGENT_VISION_MMPROJ)."
+
     say = status_cb or (lambda msg: print(f"[mAgent] {msg}", flush=True))
 
-    if _health_status() is None:
+    if not _coder_ready() and _health_status(config.LM_STUDIO_HOST) is None:
         url = urlparse(config.LM_STUDIO_HOST)
         cmd = [
             str(exe),
@@ -160,33 +245,68 @@ def ensure_running(status_cb: Callable[[str], None] | None = None) -> str | None
             str(url.port or 8080),
             *shlex.split(config.LLAMA_SERVER_ARGS, posix=os.name != "nt"),
         ]
-        config.AGENT_STATE_DIR.mkdir(parents=True, exist_ok=True)
         say(f"Starting llama-server with {model.name} …")
-        with LOG_PATH.open("w", encoding="utf-8") as log:
-            _proc = subprocess.Popen(
-                cmd,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                cwd=str(exe.parent),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        _kill_with_parent(_proc)
-        atexit.register(stop)
+        _spawn_server(cmd, LOG_PATH, vision=False)
 
-    say("Loading the model (first start can take a minute) …")
-    deadline = time.monotonic() + config.LLAMA_START_TIMEOUT_SEC
+    if (
+        include_vision
+        and config.VISION_LLAMA_ENABLED
+        and vision_model is not None
+        and vision_mmproj is not None
+        and not _vision_ready()
+        and _health_status(config.VISION_LM_HOST) is None
+    ):
+        url = urlparse(config.VISION_LM_HOST)
+        alias = config.VISION_MODEL_ID or vision_model.stem.lower()
+        cmd = [
+            str(exe),
+            "-m",
+            str(vision_model),
+            "--mmproj",
+            str(vision_mmproj),
+            "--alias",
+            alias,
+            "--host",
+            url.hostname or "127.0.0.1",
+            "--port",
+            str(url.port or 8081),
+            *shlex.split(config.VISION_LLAMA_ARGS, posix=os.name != "nt"),
+        ]
+        say(f"Starting vision llama-server with {vision_model.name} on port {url.port or 8081} …")
+        _spawn_server(cmd, VISION_LOG_PATH, vision=True)
+
+    if _coder_ready() and (not include_vision or _vision_ready()):
+        return None
+
+    say("Loading model(s) (first start can take a minute) …")
+    deadline = time.monotonic() + max(
+        config.LLAMA_START_TIMEOUT_SEC,
+        config.VISION_LLAMA_START_TIMEOUT_SEC if include_vision and config.VISION_LLAMA_ENABLED else 0,
+    )
     while time.monotonic() < deadline:
-        if _health_status() == 200:
-            say("Model ready.")
+        if _coder_ready() and (not include_vision or _vision_ready()):
+            say("Coder model ready.")
+            if include_vision and config.VISION_LLAMA_ENABLED:
+                say("Vision model ready.")
             return None
         if _proc is not None and _proc.poll() is not None:
             tail = log_tail()
             _proc = None
+            stop_vision()
             return f"llama-server stopped while loading. Last log lines ({LOG_PATH}):\n{tail}"
+        if _vision_proc is not None and _vision_proc.poll() is not None:
+            tail = log_tail(vision=True)
+            _vision_proc = None
+            stop()
+            return (
+                f"Vision llama-server stopped while loading. Last log lines ({VISION_LOG_PATH}):\n{tail}"
+            )
         time.sleep(1)
-    stop()
+
+    stop_all()
     return (
         f"llama-server did not become ready within {config.LLAMA_START_TIMEOUT_SEC}s. "
-        f"See {LOG_PATH}."
+        f"Coder log: {LOG_PATH}"
+        + (f"; vision log: {VISION_LOG_PATH}" if config.VISION_LLAMA_ENABLED else "")
+        + "."
     )

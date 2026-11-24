@@ -7,6 +7,7 @@ import unittest
 from core import intent_signals
 from core.intent_signals import (
     turn_scope_user_suffix,
+    user_minimal_edit_scope,
     user_scoped_edit_turn,
     user_wants_smoke_driven_fixes,
 )
@@ -48,6 +49,11 @@ class ReadTurnEnforcementTests(unittest.TestCase):
         }
         self.assertEqual(names, EXPLORE_READ_TOOL_NAMES)
         self.assertNotIn("run_web_smoke", names)
+
+    def test_minimal_css_remove(self) -> None:
+        msg = "remove the border-radius property from styles.css"
+        self.assertTrue(user_minimal_edit_scope(msg))
+        self.assertIn("minimal change", turn_scope_user_suffix(msg).lower())
 
     def test_scoped_edit_applies_to_many_tasks_not_one_fixture(self) -> None:
         for msg in (

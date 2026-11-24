@@ -58,6 +58,21 @@ def augment_user_text_for_read_turn(user_text: str) -> str:
         return user_text
     return user_text.rstrip() + READ_TURN_USER_SUFFIX
 
+
+VISION_QA_USER_SUFFIX = """
+
+---
+[mAgent vision Q&A] The user asked about the attached screenshot. The **[Vision summary of attached image(s)]** section above is ground truth for pixels.
+- Answer in clear prose from that summary only.
+- Do NOT call project_tree, list_directory, read_file, or search unless they also named specific project paths.
+- Give your description in this reply and end the turn — no tools."""
+
+
+def augment_user_text_for_vision_qa(user_text: str) -> str:
+    if VISION_QA_USER_SUFFIX.strip() in user_text:
+        return user_text
+    return user_text.rstrip() + VISION_QA_USER_SUFFIX
+
 WEB_PROJECT_RULES = """
 - End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.

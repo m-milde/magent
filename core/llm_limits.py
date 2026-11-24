@@ -9,6 +9,7 @@ from config import (
     CONTEXT_LIMIT_CHARS,
     CONTEXT_LIMIT_TOKENS,
     CONTEXT_RESERVE_TOKENS,
+    LLAMA_SERVER_ENABLED,
     LLM_MAX_TOKENS,
     PROMPT_BUDGET_TOKENS,
 )
@@ -36,6 +37,12 @@ def effective_llm_max_tokens(model_id: str | None) -> int:
     return cap
 
 
+def _usable_prompt_tokens(model_id: str | None, ctx: int) -> int:
+    max_out = effective_llm_max_tokens(model_id)
+    headroom = 1024 if LLAMA_SERVER_ENABLED else 512
+    return max(512, ctx - CONTEXT_RESERVE_TOKENS - max_out - headroom)
+
+
 def effective_context_char_limit(model_id: str | None = None) -> int:
     """Best-effort char cap from config + loaded model context."""
     if CONTEXT_LIMIT_TOKENS:
@@ -44,7 +51,6 @@ def effective_context_char_limit(model_id: str | None = None) -> int:
         return _tokens_to_chars(PROMPT_BUDGET_TOKENS)
     ctx = loaded_context_tokens(model_id)
     if ctx and ctx >= 2048:
-        max_out = effective_llm_max_tokens(model_id)
-        usable_tokens = max(512, ctx - CONTEXT_RESERVE_TOKENS - max_out)
+        usable_tokens = _usable_prompt_tokens(model_id, ctx)
         return min(CONTEXT_LIMIT_CHARS, _tokens_to_chars(usable_tokens))
     return CONTEXT_LIMIT_CHARS

@@ -22,6 +22,7 @@ from core import lmstudio
 from core.llm_chat import complete_chat
 from core.text_sanitize import strip_think_blocks
 from core.vision import build_user_content, downscale_images_for_vision, model_supports_vision
+from core.vision_bridge import create_vision_client, resolve_vision_model_id, vision_bridge_configured
 
 _VISION_PROMPT = """Visual QA for a static HTML page (screenshots from headless Chromium).
 
@@ -99,24 +100,22 @@ def review_smoke_screenshots(
     if not paths:
         return {"passed": True, "skipped": True, "reason": "screenshot files missing", "model_id": model_id}
 
-    meta = lmstudio.llm_detail(model_id)
-    if not model_supports_vision(
-        model_id,
-        kind=meta.kind if meta else None,
-        capabilities=list(meta.capabilities) if meta else None,
-    ):
+    vision_id = resolve_vision_model_id(model_id)
+    if not vision_id:
         return {
             "passed": True,
             "skipped": True,
-            "reason": f"model {model_id} does not support vision",
+            "reason": f"model {model_id} does not support vision (set MAGENT_VISION_MODEL_ID for a VLM)",
             "model_id": model_id,
         }
 
     vision_paths = downscale_images_for_vision(paths, max_edge=BUILTIN_WEB_SMOKE_VISION_MAX_EDGE)
     content = build_user_content(_VISION_PROMPT, vision_paths)
+    same_host = vision_id == model_id and not vision_bridge_configured()
+    v_client = client if same_host else create_vision_client()
     message, err, _progress = complete_chat(
-        client,
-        model=model_id,
+        v_client,
+        model=vision_id,
         messages=[{"role": "user", "content": content}],
         tools=None,
         stream=False,

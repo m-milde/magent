@@ -29,3 +29,14 @@ def test_persist_bool_setting(tmp_path, monkeypatch):
         config.EDIT_PREVIEW_ENABLED = False
     load_and_apply()
     assert config.EDIT_PREVIEW_ENABLED is True
+
+
+def test_env_max_iterations_wins_over_saved_ui(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAGENT_MAX_AGENT_ITERATIONS", "50")
+    monkeypatch.setattr("core.user_settings.SETTINGS_FILE", tmp_path / "ui.json")
+    (tmp_path / "ui.json").write_text(
+        json.dumps({"max_iterations": 30}), encoding="utf-8"
+    )
+    config.MAX_AGENT_ITERATIONS = 50
+    load_and_apply()
+    assert config.MAX_AGENT_ITERATIONS == 50

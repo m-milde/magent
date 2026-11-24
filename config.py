@@ -20,10 +20,14 @@ STATE_DIR = Path(os.environ["MAGENT_STATE_DIR"]) if os.environ.get("MAGENT_STATE
 # Optional llama.cpp server that mAgent starts itself (one terminal, no LM Studio).
 LLAMA_SERVER_EXE = os.environ.get("MAGENT_LLAMA_SERVER", "").strip().strip('"')
 LLAMA_MODEL_PATH = os.environ.get("MAGENT_LLAMA_MODEL", "").strip().strip('"')
+# MAGENT_POWER_PROFILE=1 → larger context + step budget when env vars are unset (32 GB RAM class).
+_POWER_PROFILE = os.environ.get("MAGENT_POWER_PROFILE", "").lower() in ("1", "true", "yes", "high", "max")
+_DEFAULT_LLAMA_CTX = "32768" if _POWER_PROFILE else "24576"
 LLAMA_SERVER_ARGS = os.environ.get(
     "MAGENT_LLAMA_ARGS",
     # --load-mode none: with mmap + CPU-offloaded experts the weights end up in RAM twice.
-    "--jinja --load-mode none -c 16384 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05",
+    f"--jinja --load-mode none -c {_DEFAULT_LLAMA_CTX} -ngl 99 --n-cpu-moe 48 "
+    "--top-p 0.8 --top-k 20 --repeat-penalty 1.05",
 )
 LLAMA_START_TIMEOUT_SEC = int(os.environ.get("MAGENT_LLAMA_START_TIMEOUT_SEC", "300"))
 LLAMA_SERVER_ENABLED = bool(LLAMA_SERVER_EXE and LLAMA_MODEL_PATH)
@@ -36,12 +40,95 @@ LM_STUDIO_HOST = os.environ.get(
 LM_STUDIO_BASE_URL = f"{LM_STUDIO_HOST}/v1"
 LM_STUDIO_API_KEY = os.environ.get("MAGENT_LM_STUDIO_API_KEY", "local-agent")
 
+VISION_LLAMA_ARGS = os.environ.get(
+    "MAGENT_VISION_LLAMA_ARGS",
+    "--jinja -c 4096 -ngl 20",
+)
+VISION_LLAMA_START_TIMEOUT_SEC = int(
+    os.environ.get("MAGENT_VISION_LLAMA_START_TIMEOUT_SEC", str(LLAMA_START_TIMEOUT_SEC))
+)
+VISION_LLAMA_HOST = os.environ.get("MAGENT_VISION_LLAMA_HOST", "http://127.0.0.1:8081").rstrip("/")
+VISION_DESCRIBE_MAX_EDGE = int(os.environ.get("MAGENT_VISION_DESCRIBE_MAX_EDGE", "1280"))
+
+# Second llama-server for a VLM + vision bridge targets (refreshed at startup; see refresh_vision_settings).
+VISION_LLAMA_MODEL_PATH = ""
+VISION_LLAMA_MMPROJ = ""
+VISION_LLAMA_ENABLED = False
+VISION_MODEL_ID = ""
+VISION_LM_HOST = ""
+VISION_LM_BASE_URL = LM_STUDIO_BASE_URL
+
+
+def _windows_user_env(name: str) -> str:
+    """User-level vars from setx may be missing until a new shell — read HKCU\\Environment."""
+    value = os.environ.get(name, "").strip()
+    if value or os.name != "nt":
+        return value
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+            raw, _ = winreg.QueryValueEx(key, name)
+            return str(raw).strip().strip('"')
+    except OSError:
+        return ""
+
+
+def refresh_vision_settings() -> None:
+    """Re-read MAGENT_VISION_* (process env + Windows user profile)."""
+    global VISION_LLAMA_MODEL_PATH, VISION_LLAMA_MMPROJ, VISION_LLAMA_ENABLED
+    global VISION_MODEL_ID, VISION_LM_HOST, VISION_LM_BASE_URL
+
+    VISION_LLAMA_MODEL_PATH = (
+        os.environ.get("MAGENT_VISION_LLAMA_MODEL", "").strip().strip('"')
+        or _windows_user_env("MAGENT_VISION_LLAMA_MODEL")
+    )
+    mmproj = (
+        os.environ.get("MAGENT_VISION_MMPROJ", "").strip().strip('"')
+        or _windows_user_env("MAGENT_VISION_MMPROJ")
+    )
+    if not mmproj and VISION_LLAMA_MODEL_PATH:
+        candidate = Path(VISION_LLAMA_MODEL_PATH).parent / "mmproj-model-f16.gguf"
+        if candidate.is_file():
+            mmproj = str(candidate)
+    VISION_LLAMA_MMPROJ = mmproj
+    llama_exe = LLAMA_SERVER_EXE or _windows_user_env("MAGENT_LLAMA_SERVER")
+    VISION_LLAMA_ENABLED = bool(
+        llama_exe
+        and VISION_LLAMA_MODEL_PATH
+        and VISION_LLAMA_MMPROJ
+        and Path(VISION_LLAMA_MMPROJ).is_file()
+    )
+
+    explicit_id = (
+        os.environ.get("MAGENT_VISION_MODEL_ID", "").strip()
+        or _windows_user_env("MAGENT_VISION_MODEL_ID")
+    )
+    if explicit_id:
+        VISION_MODEL_ID = explicit_id
+    elif VISION_LLAMA_MODEL_PATH:
+        VISION_MODEL_ID = Path(VISION_LLAMA_MODEL_PATH).stem.lower()
+    else:
+        VISION_MODEL_ID = ""
+
+    host = (
+        os.environ.get("MAGENT_VISION_LM_HOST", "").strip().rstrip("/")
+        or _windows_user_env("MAGENT_VISION_LM_HOST")
+    )
+    if not host and (VISION_LLAMA_ENABLED or VISION_LLAMA_MODEL_PATH):
+        host = VISION_LLAMA_HOST
+    VISION_LM_HOST = host
+    VISION_LM_BASE_URL = f"{VISION_LM_HOST}/v1" if VISION_LM_HOST else LM_STUDIO_BASE_URL
+
+
+refresh_vision_settings()
+
 # Context window: chars cap (default) or optional token override; tool blobs shrink before message drops.
 CONTEXT_LIMIT_CHARS = int(os.environ.get("MAGENT_CONTEXT_LIMIT_CHARS", "120000"))
 CONTEXT_LIMIT_TOKENS: int | None = (
     int(os.environ["MAGENT_CONTEXT_LIMIT_TOKENS"]) if os.environ.get("MAGENT_CONTEXT_LIMIT_TOKENS") else None
 )
-CONTEXT_TOOL_RESULT_MAX_CHARS = 6000
+CONTEXT_TOOL_RESULT_MAX_CHARS = int(os.environ.get("MAGENT_CONTEXT_TOOL_RESULT_MAX_CHARS", "8000"))
 # Older tool results / tool-call arguments (full-file edit_file dumps) shrink first.
 CONTEXT_STALE_TOOL_MAX_CHARS = 1800
 CONTEXT_TOOL_CALL_ARG_MAX_CHARS = 1200
@@ -103,9 +190,13 @@ ACTIVITY_HEARTBEAT_LOG_SEC = 20
 STREAM_PREVIEW_LOG_INTERVAL_SEC = float(
     os.environ.get("MAGENT_STREAM_PREVIEW_LOG_INTERVAL_SEC", "2.0")
 )
-MAX_AGENT_ITERATIONS = 30
-# Read/explore-only turns (Agent mode, no /ask): cap steps so "read the project" cannot burn 30 tool calls.
-MAX_READ_TURN_ITERATIONS = int(os.environ.get("MAGENT_MAX_READ_TURN_ITERATIONS", "16"))
+MAX_AGENT_ITERATIONS = int(os.environ.get("MAGENT_MAX_AGENT_ITERATIONS", "50" if _POWER_PROFILE else "40"))
+# Read/explore-only turns (Agent mode, no /ask): cap steps so explore cannot burn the full edit budget.
+MAX_READ_TURN_ITERATIONS = int(
+    os.environ.get("MAGENT_MAX_READ_TURN_ITERATIONS", "24" if _POWER_PROFILE else "20")
+)
+# Single surgical edits (e.g. remove one CSS property) — stop expanding scope.
+MAX_MINIMAL_EDIT_ITERATIONS = int(os.environ.get("MAGENT_MAX_MINIMAL_EDIT_ITERATIONS", "12"))
 # Warn in the activity bar when a turn is running low on tool steps.
 TURN_BUDGET_WARN_RATIO = float(os.environ.get("MAGENT_TURN_BUDGET_WARN_RATIO", "0.7"))
 # Textual UI: max prompts waiting while a turn is in progress (0 = reject new prompts).

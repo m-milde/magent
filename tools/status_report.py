@@ -45,11 +45,18 @@ def project_rules_line(workspace: Path) -> str:
 
 
 def vision_line(model_id: str) -> str:
+    import config
+
+    if config.VISION_LLAMA_ENABLED or config.VISION_MODEL_ID:
+        host = config.VISION_LM_HOST or "(not set)"
+        return (
+            f"Vision bridge: {config.VISION_MODEL_ID or '?'} @ {host} "
+            + ("(auto llama :8081)" if config.VISION_LLAMA_ENABLED else "(external)")
+        )
     if model_supports_vision(model_id):
         return f"Vision (smoke QA): supported for model {model_id}"
     return (
-        f"Vision (smoke QA): not supported for {model_id} "
-        "(use a VLM or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False)"
+        f"Vision: not configured for {model_id} — set MAGENT_VISION_LLAMA_MODEL for Qwen2.5-VL on :8081"
     )
 
 

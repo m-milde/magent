@@ -117,10 +117,10 @@ That is all — no LM Studio, no second window.
 
 ### Make it faster or use less memory
 
-mAgent starts llama-server with these settings by default:
+mAgent starts llama-server with these settings by default ( **`n_ctx` 24576** ; use power profile below for more):
 
 ```
---jinja --load-mode none -c 16384 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05
+--jinja --load-mode none -c 24576 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05
 ```
 
 To change them, set `MAGENT_LLAMA_ARGS` with **all** settings you want (it replaces the whole line, so always keep `--jinja` and `--load-mode none`):
@@ -131,29 +131,74 @@ setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 8192 -ngl 99 --n-cpu-moe 44 
 
 - **`--load-mode none`** loads the model into memory once. Without it, this model can take up the RAM **twice** and Windows starts swapping to disk, which makes everything very slow.
 
-- **`-c`** is how much text the model can remember at once. Lower (8192) = less memory. Default **16384** is a reasonable balance on 32 GB RAM; **24576** can help long edit sessions if VRAM/RAM stay stable (watch Task Manager).
+- **`-c`** is how much text the model can remember at once. Lower (8192) = less memory. Default **24576** suits 32 GB RAM + Qwen Coder; **32768** is the “power” tier if RAM/VRAM stay stable (watch Task Manager).
 - **`--n-cpu-moe`** is how much of the model stays in normal RAM instead of the graphics card. Lower = more on the graphics card = faster, but too low gives "out of memory". On a 4 GB card, try 44, then 40.
 
 Open a new window after changing it.
 
 ### mAgent chat context (separate from `-c`)
 
-mAgent sizes how much conversation + tool output it keeps from the server’s **n_ctx** (read from llama-server `/props`). On **16k** context you should see about **~11k tokens** of chat budget after defaults (was ~8k).
+mAgent sizes how much conversation + tool output it keeps from the server’s **n_ctx** (read from llama-server `/props`). With **24k** `n_ctx`, expect about **~19k tokens** of chat budget automatically (no env var needed). Override with `MAGENT_PROMPT_BUDGET_TOKENS` only if you want a fixed cap.
 
-To push further without changing the model file:
+### Power profile (long edits, Qwen Coder on 32 GB RAM)
 
-```powershell
-setx MAGENT_PROMPT_BUDGET_TOKENS 12000
-```
-
-Or raise the server window and mAgent together:
+Turn on larger defaults (50 tool steps per turn, **32k** server context, wider tool output before trim):
 
 ```powershell
-setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 24576 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05"
-setx MAGENT_PROMPT_BUDGET_TOKENS 18000
+setx MAGENT_POWER_PROFILE 1
+setx MAGENT_MAX_AGENT_ITERATIONS 50
+setx MAGENT_LLAMA_ARGS "--jinja --load-mode none -c 32768 -ngl 99 --n-cpu-moe 48 --top-p 0.8 --top-k 20 --repeat-penalty 1.05"
 ```
 
-Restart the terminal and mAgent. If steps get slower or llama-server crashes, lower `-c` or the budget. **`/clear`** still trims a huge session instantly.
+Open a **new** terminal and restart mAgent. mAgent drops a fixed `MAGENT_PROMPT_BUDGET_TOKENS` if set — let auto-sizing use the full `n_ctx` instead.
+
+| Setting | Normal default | Power profile |
+|---------|------------------|---------------|
+| Steps / turn | 40 | 50 (or set `MAGENT_MAX_AGENT_ITERATIONS` up to 60 in `/settings`) |
+| Read-only cap | 20 | 24 |
+| llama `-c` (if no `MAGENT_LLAMA_ARGS`) | 24576 | 32768 |
+| Chat budget | auto ≈ `n_ctx − reserve − max_out` | same, wider window |
+
+If llama-server is slow, OOMs, or the GPU sits at 100% with tiny free VRAM, step down: `-c 24576` or `-c 16384`. **`/clear`** still trims a huge session instantly.
+
+---
+
+## Coder + vision (two llama-servers, one terminal)
+
+Qwen Coder cannot see `/attach` screenshots. When you set **`MAGENT_VISION_LLAMA_MODEL`**, mAgent starts a **second** `llama-server` on port **8081** (coder stays on **8080**). Both load in parallel when you type `magent`.
+
+**One-time env** (paths are examples — use yours):
+
+```powershell
+setx MAGENT_VISION_LLAMA_MODEL "E:\models\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"
+```
+
+If `mmproj-model-f16.gguf` sits in the **same folder**, mAgent finds it automatically. Otherwise:
+
+```powershell
+setx MAGENT_VISION_MMPROJ "E:\models\mmproj-model-f16.gguf"
+```
+
+Optional tuning on a **4 GB** GPU (coder already uses the card):
+
+```powershell
+setx MAGENT_VISION_LLAMA_ARGS "--jinja -c 4096 -ngl 10"
+```
+
+Open a **new** terminal, then run `magent`. You should see:
+
+```
+[mAgent] Starting llama-server with Qwen3-Coder-…
+[mAgent] Starting vision llama-server with Qwen2.5-VL-… on port 8081 …
+[mAgent] Coder model ready.
+[mAgent] Vision model ready.
+```
+
+After `/attach`, you should see **Describing image(s)…** then a text summary for the coder. **`/serverlog vision`** shows the VLM server log.
+
+Web smoke visual QA uses the same vision server when the coder is text-only.
+
+You can still point vision at **LM Studio** instead (no second llama): set `MAGENT_VISION_LM_HOST` and `MAGENT_VISION_MODEL_ID`, and **do not** set `MAGENT_VISION_LLAMA_MODEL`.
 
 ---
 
@@ -181,6 +226,16 @@ mAgent then uses LM Studio on `http://127.0.0.1:1234` again, like before.
 | `MAGENT_LLAMA_MODEL` | — | Path to the `.gguf` model file (required for this mode) |
 | `MAGENT_LLAMA_ARGS` | see above | Extra llama-server options (replaces the defaults) |
 | `MAGENT_LLAMA_START_TIMEOUT_SEC` | `300` | How long to wait for the model to load |
+| `MAGENT_POWER_PROFILE` | off | `1` / `high` — 50-step turns, 32k default `-c` when args unset |
+| `MAGENT_MAX_AGENT_ITERATIONS` | `40` (`50` if power) | Tool steps allowed per turn |
+| `MAGENT_PROMPT_BUDGET_TOKENS` | auto | Optional fixed chat token cap (overrides auto) |
 | `MAGENT_LM_STUDIO_HOST` | `http://127.0.0.1:8080` in this mode | Address mAgent talks to |
+| `MAGENT_VISION_LLAMA_MODEL` | — | VLM `.gguf` — mAgent starts 2nd llama-server on 8081 |
+| `MAGENT_VISION_MMPROJ` | auto `mmproj-model-f16.gguf` in model folder | Vision encoder for Qwen2.5-VL |
+| `MAGENT_VISION_LLAMA_ARGS` | `--jinja -c 4096 -ngl 20` | Extra args for the VLM server |
+| `MAGENT_VISION_LLAMA_HOST` | `http://127.0.0.1:8081` | Listen address for auto-started VLM |
+| `MAGENT_VISION_MODEL_ID` | model file stem | OpenAI model id / `--alias` for vision calls |
+| `MAGENT_VISION_LM_HOST` | `8081` when VLM llama auto-starts | Override only if vision runs elsewhere |
+| `MAGENT_VISION_DESCRIBE_MAX_EDGE` | `1280` | Max screenshot edge sent to the VLM |
 
 - The model name shown in mAgent is the file name in lower case. It must contain `qwen` and `coder` so mAgent uses its Qwen Coder prompt profile — the Unsloth file names already do.

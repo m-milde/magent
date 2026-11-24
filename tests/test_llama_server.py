@@ -22,6 +22,7 @@ class LlamaServerStartTests(unittest.TestCase):
             patch.object(config, "LLAMA_SERVER_ARGS", "--jinja -c 8192"),
             patch.object(config, "LLAMA_START_TIMEOUT_SEC", 5),
             patch.object(config, "LM_STUDIO_HOST", "http://127.0.0.1:8080"),
+            patch.object(config, "VISION_LLAMA_ENABLED", False),
             patch.object(config, "AGENT_STATE_DIR", root),
             patch.object(llama_server, "LOG_PATH", root / "llama-server.log"),
             patch.object(llama_server, "_kill_with_parent"),
@@ -61,8 +62,17 @@ class LlamaServerStartTests(unittest.TestCase):
     def test_starts_server_and_waits_until_ready(self) -> None:
         proc = MagicMock()
         proc.poll.return_value = None
-        health = iter([None, None, 503, 200])
-        with patch.object(llama_server, "_health_status", side_effect=lambda: next(health)), patch(
+
+        def health_for(host: str | None = None) -> int | None:
+            _ = host
+            health_for.n = getattr(health_for, "n", 0) + 1
+            if health_for.n <= 3:
+                return None
+            if health_for.n == 4:
+                return 503
+            return 200
+
+        with patch.object(llama_server, "_health_status", side_effect=health_for), patch(
             "subprocess.Popen", return_value=proc
         ) as popen:
             self.assertIsNone(llama_server.ensure_running(lambda _m: None))
