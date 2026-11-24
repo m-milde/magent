@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "llama_server": "runtime/llama/llama-server.exe",
+  "coder_model": "models/coder",
+  "vision_model": "models/vision"
+}

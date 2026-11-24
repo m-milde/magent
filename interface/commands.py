@@ -314,6 +314,10 @@ def handle_slash_command(
 
         ws = session.workspace.resolve()
         online = lmstudio.is_reachable()
+        from core.kit_config import doctor_kit_lines
+
+        for line in doctor_kit_lines():
+            ui.status(line)
         ui.status(f"{MODEL_SERVER_NAME}: {'online' if online else 'offline'} ({LM_STUDIO_HOST})")
         ui.status(f"Workspace: {ws}")
         ui.status(f"Writable: {os.access(ws, os.W_OK)}")

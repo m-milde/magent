@@ -4,6 +4,8 @@ Matches the repo **`run.bat`** / **`magent.cmd`** launcher and the Textual UI de
 
 **Default stack:** Qwen Coder via **llama-server** on **:8080**, optional **Qwen2.5-VL** on **:8081**. See [LLAMA_SERVER.md](LLAMA_SERVER.md).
 
+**Easiest path:** [MAGENT_KIT.md](MAGENT_KIT.md) — `kit\setup-kit.ps1`, `bootstrap-llama.ps1`, drop GGUFs, run **`Launch-Magent.cmd`** (no `setx`).
+
 ## Run
 
 From your **project folder** (recommended — that folder becomes the workspace):
@@ -25,12 +27,16 @@ C:\tools\magent\run.bat
 
 ## First launch
 
-### A — Qwen Coder via llama-server (recommended)
+### A — mAgent Kit (recommended on Windows)
+
+One-time: [MAGENT_KIT.md](MAGENT_KIT.md) — `magent-kit.json` beside the repo, models in `models\`, `Launch-Magent.cmd` from your project folder.
+
+### B — Qwen Coder via llama-server (`setx` paths)
 
 One-time: set `MAGENT_LLAMA_SERVER` and `MAGENT_LLAMA_MODEL` ([LLAMA_SERVER.md](LLAMA_SERVER.md)).  
 Run `magent` from the project folder — mAgent starts llama on **:8080** automatically.
 
-### B — Coder + screenshots (dual llama)
+### C — Coder + screenshots (dual llama)
 
 Add the vision model path (same guide, **Coder + vision** section):
 
@@ -40,7 +46,7 @@ setx MAGENT_VISION_LLAMA_MODEL "E:\models\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"
 
 Put **`mmproj-model-f16.gguf`** in the same folder. Open a **new** terminal, run `magent` — you should see **Coder model ready** and **Vision model ready**.
 
-### C — LM Studio only (alternative)
+### D — LM Studio only (alternative)
 
 1. Start **LM Studio** on `http://127.0.0.1:1234` and load a **tool-capable** coding model.
 2. Do **not** set `MAGENT_LLAMA_SERVER` / `MAGENT_LLAMA_MODEL`.
@@ -92,4 +98,4 @@ Check **`/status`** for `Vision bridge: … @ http://127.0.0.1:8081`.
 - **`/settings`** — toggle gates and smoke; saved in `magent/.local-agent/ui_settings.json`.
 - **`/serverlog`** — coder llama log; **`/serverlog vision`** — VLM llama log.
 
-Long-form setup: [SETUP_GUIDE.html](../SETUP_GUIDE.html). Llama + vision detail: [LLAMA_SERVER.md](LLAMA_SERVER.md).
+Setup walkthrough: [SETUP_GUIDE.html](../SETUP_GUIDE.html) (simple) · [MAGENT_KIT.md](MAGENT_KIT.md) · [LLAMA_SERVER.md](LLAMA_SERVER.md).

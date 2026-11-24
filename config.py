@@ -13,6 +13,11 @@ from enum import Enum
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
+
+from core.kit_config import apply_kit_environment
+
+apply_kit_environment(APP_DIR)
+
 AGENT_STATE_DIR = APP_DIR / ".local-agent"
 # sessions/, backups/, logs/ — tests point this at a temp dir (tests/conftest.py).
 STATE_DIR = Path(os.environ["MAGENT_STATE_DIR"]) if os.environ.get("MAGENT_STATE_DIR") else APP_DIR

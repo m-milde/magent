@@ -45,6 +45,8 @@ Positioning: **local coding agent (llama-server + optional VLM) that proves disk
 | **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
 | **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |
 | **Docs + UI: llama-first** | README, SETUP_GUIDE, QUICKSTART, `/doctor`/`/model`/`/status` use `MODEL_SERVER_NAME`; LM Studio = optional fallback |
+| **mAgent Kit** | `magent-kit.json`, `core/kit_config.py`, `kit/setup-kit.ps1`, `bootstrap-llama.ps1`, `Launch-Magent.cmd` — [MAGENT_KIT.md](MAGENT_KIT.md) |
+| **SETUP_GUIDE docs** | `setup-guide-docs.js` + `scripts/embed_setup_guide_docs.py` — styled in-page render of key `docs/*.md` |
 
 ## Next (planned)
 

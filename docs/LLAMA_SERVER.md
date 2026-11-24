@@ -1,5 +1,7 @@
 # Primary setup: Qwen Coder + llama-server (one terminal)
 
+**Windows shortcut:** use the portable **[mAgent Kit](MAGENT_KIT.md)** (`magent-kit.json`, `kit\bootstrap-llama.ps1`) instead of manual `setx` paths below.
+
 This is the **recommended** way to run mAgent. mAgent starts **llama-server** (llama.cpp) for the coding model. You open **one** terminal in your project folder, type `magent`, and that is it — no LM Studio process while you work.
 
 **Why llama-server?** Qwen **Coder** models emit tool calls in a format LM Studio often mishandles; llama-server matches what mAgent expects for `edit_file`, `apply_patch`, and related tools.
@@ -269,5 +271,6 @@ mAgent then uses LM Studio on `http://127.0.0.1:1234` again, like before.
 | `MAGENT_VISION_MODEL_ID` | model file stem | OpenAI model id / `--alias` for vision calls |
 | `MAGENT_VISION_LM_HOST` | `8081` when VLM llama auto-starts | Override only if vision runs elsewhere |
 | `MAGENT_VISION_DESCRIBE_MAX_EDGE` | `1280` | Max screenshot edge sent to the VLM |
+| `MAGENT_KIT_ROOT` | auto from `run.bat` | Folder containing `magent-kit.json` ([MAGENT_KIT.md](MAGENT_KIT.md)) |
 
 - The model name shown in mAgent is the file name in lower case. It must contain `qwen` and `coder` so mAgent uses its Qwen Coder prompt profile — the Unsloth file names already do.

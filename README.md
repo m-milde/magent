@@ -13,6 +13,19 @@ Fully local coding agent: **Qwen Coder on llama-server → tools → your projec
 
 GGUF models are **not part of this repo** — download once (LM Studio, Hugging Face, etc.) and point mAgent at the paths.
 
+## Easiest install — mAgent Kit (Windows)
+
+Portable folder: **`magent-kit.json`** + relative paths — no `setx`. Scripts download **llama-server** and pick models from `models\coder\` and `models\vision\`.
+
+```powershell
+cd C:\tools\magent-kit\magent
+.\kit\setup-kit.ps1
+.\kit\bootstrap-llama.ps1
+# copy Qwen Coder + Qwen2.5-VL GGUFs into ..\models\...
+```
+
+From any project folder: **`Launch-Magent.cmd`** (in the kit root). Full guide: [docs/MAGENT_KIT.md](docs/MAGENT_KIT.md).
+
 ## Prerequisites
 
 1. **Python 3.11+**
@@ -21,7 +34,7 @@ GGUF models are **not part of this repo** — download once (LM Studio, Hugging 
 
 **Alternative:** run a tool-capable model in [LM Studio](https://lmstudio.ai/) on `http://127.0.0.1:1234` (do **not** set `MAGENT_LLAMA_SERVER` / `MAGENT_LLAMA_MODEL`).
 
-**Setup guide (HTML):** open [`SETUP_GUIDE.html`](SETUP_GUIDE.html) in a browser, or `OPEN_SETUP_GUIDE.bat` on Windows.
+**Setup guide (HTML):** open [`SETUP_GUIDE.html`](SETUP_GUIDE.html) — short install path; **MAGENT_KIT / LLAMA_SERVER / QUICKSTART / README** render in-page. Regenerate: `python scripts/embed_setup_guide_docs.py`.
 
 ## Quick start
 
@@ -167,6 +180,8 @@ docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
 docs/ROADMAP.md                 # Feature tiers + what's done / next
 docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU
 docs/LLAMA_SERVER.md            # Primary setup: llama + optional dual VLM
+docs/MAGENT_KIT.md              # Portable kit layout + bootstrap scripts
+kit/                            # setup-kit.ps1, bootstrap-llama.ps1, Launch-Magent.cmd
 ```
 
 ## License
