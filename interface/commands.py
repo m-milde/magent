@@ -527,7 +527,8 @@ def handle_slash_command(
                 return CommandResult(True)
             ui.status(
                 "Images cannot be Ctrl+V pasted in PowerShell. Copy a screenshot (Win+Shift+S), "
-                "then /attach clipboard, /attach alone, or Ctrl+Shift+V. Or: /attach C:\\path\\file.png"
+                "then /attach clipboard, /attach alone, or Ctrl+Shift+V. "
+                "Or: /attach C:\\path\\file.png — or paste a quoted path in your task text."
             )
             if err:
                 ui.error(err)

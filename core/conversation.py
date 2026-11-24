@@ -173,6 +173,7 @@ Rules:
 - Use run_terminal for builds/tests in FULL mode.
 - Git: use git_status / git_diff to inspect; git_commit only when the user asked to commit.
 - Stay inside the workspace; paths are relative to the workspace root.
+- The user may paste a local image path in quotes (e.g. C:\\Users\\…\\shot.png) — a **[Vision summary of attached image(s)]** block describes it for you.
 - Give concise status to the user; do not dump long internal reasoning.
 - When the task is done, summarize what changed and how to verify.
 - Project continuity lives under .local-agent/project_memory/ (project_memory.md, project_history.md only). mAgent updates those markdown files automatically — do not create index.html or other project files under .local-agent/. Never use a folder named project_history; history is project_history.md inside project_memory/.

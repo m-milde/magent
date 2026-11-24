@@ -494,6 +494,25 @@ class AgentSession:
         image_paths: list[Path] | None = None,
     ) -> AgentRunResult:
         image_paths = list(image_paths or [])
+        from core.image_ref_paths import (
+            augment_user_text_with_image_markers,
+            resolve_user_image_paths,
+        )
+
+        inline_paths, path_errors = resolve_user_image_paths(self.workspace, user_text)
+        for msg in path_errors:
+            ui.error(f"Image path: {msg}")
+        if inline_paths:
+            seen = {p.resolve() for p in image_paths}
+            for p in inline_paths:
+                if p.resolve() not in seen:
+                    image_paths.append(p)
+                    seen.add(p.resolve())
+            user_text = augment_user_text_with_image_markers(user_text, inline_paths)
+            ui.status(
+                f"Loaded {len(inline_paths)} image(s) from your message "
+                f"(vision bridge → VLM on :8081)."
+            )
         self.cancel_event.clear()
         self._ensure_client()
         if self.planning_mode:
@@ -532,7 +551,11 @@ class AgentSession:
             vision_summary_in_message=vision_bridged,
             workspace=self.workspace,
         )
-        vision_fix_turn = vision_bridged and user_has_edit_intent(user_text, self.workspace)
+        vision_fix_turn = (
+            vision_bridged
+            and not vision_qa_turn
+            and user_has_edit_intent(user_text, self.workspace)
+        )
         read_only_turn = (
             self.ask_mode or user_read_only_intent(user_text, self.workspace)
         ) and not vision_qa_turn

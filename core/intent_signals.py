@@ -43,12 +43,30 @@ _I18N_EDIT = re.compile(
 _IMAGE_QA = re.compile(
     r"(?iu)\b("
     r"describe\s+(the\s+)?(image|screenshot|picture|photo|screen(shot)?|snap)|"
+    r"read\s+(the\s+)?(image|screenshot|picture|photo)|"
     r"what(?:'s|\s+is)\s+(in|on)\s+(the\s+)?(image|screenshot|picture|screen)|"
     r"explain\s+(the\s+)?(image|screenshot|picture)|"
     r"summarize\s+(the\s+)?(image|screenshot)"
     r")"
 )
+
+_IMAGE_REFERENCE = re.compile(
+    r"(?iu)\b("
+    r"use\s+(this\s+)?(image|screenshot|picture|photo)\s+as\s+(a\s+)?(reference|ref(erence)?)|"
+    r"(match|replicate|copy|mimic)\s+(the\s+)?(layout|design|ui|style)\s+"
+    r"(from|in|of)\s+(the\s+)?(image|screenshot|picture)"
+    r")\b"
+)
 _VISION_SUMMARY_MARKER = "[Vision summary"
+
+
+def user_message_part(text: str) -> str:
+    """User request only — strip vision-bridge summary so VLM prose does not skew intent."""
+    if not text:
+        return ""
+    if _VISION_SUMMARY_MARKER in text:
+        return text.split("\n---\n", 1)[0].strip()
+    return text.strip()
 
 _PROJECT_READ = re.compile(
     r"(?iu)\b("
@@ -174,20 +192,32 @@ def user_vision_qa_intent(
     """Screenshot describe-only — answer from vision text, not project_tree or edits."""
     if not user_text:
         return False
-    if user_fix_intent(user_text):
-        return False
-    if _I18N_FIX.search(user_text) or _EN_EDIT_FALLBACK.search(user_text) or _I18N_EDIT.search(
-        user_text
-    ):
-        return False
-    if _IMAGE_QA.search(user_text):
-        return True
-    if _VISION_SUMMARY_MARKER in user_text and _I18N_READ.search(user_text):
-        if _PROJECT_READ.search(user_text):
+    user_part = user_message_part(user_text)
+    if _IMAGE_QA.search(user_part):
+        if user_fix_intent(user_part):
             return False
-        if re.search(r"(?iu)\b(image|screenshot|picture)\b", user_text) and not re.search(
+        if _I18N_FIX.search(user_part) or _EN_EDIT_FALLBACK.search(user_part) or _I18N_EDIT.search(
+            user_part
+        ):
+            if not re.search(r"(?iu)\bdescribe\b", user_part):
+                return False
+        return True
+    if _IMAGE_REFERENCE.search(user_part) and not (
+        user_fix_intent(user_part) or _I18N_EDIT.search(user_part)
+    ):
+        return True
+    if vision_summary_in_message or _VISION_SUMMARY_MARKER in user_text:
+        if user_fix_intent(user_part):
+            return False
+        if _I18N_FIX.search(user_part) or _EN_EDIT_FALLBACK.search(user_part) or _I18N_EDIT.search(
+            user_part
+        ):
+            return False
+        if _I18N_READ.search(user_part) and _PROJECT_READ.search(user_part):
+            return False
+        if re.search(r"(?iu)\b(image|screenshot|picture)\b", user_part) and not re.search(
             r"(?iu)\b(fix|repair|broken|bug|wrong|issue)\b",
-            user_text,
+            user_part,
         ):
             return True
     return False
@@ -213,15 +243,18 @@ def user_read_only_intent(user_text: str, workspace: Path | None = None) -> bool
 def user_has_edit_intent(user_text: str, workspace: Path | None = None) -> bool:
     if not user_text:
         return False
-    if user_read_only_intent(user_text, workspace):
+    user_part = user_message_part(user_text)
+    if user_vision_qa_intent(user_part, workspace=workspace):
         return False
-    if _I18N_EDIT.search(user_text) or _EN_EDIT_FALLBACK.search(user_text):
+    if user_read_only_intent(user_part, workspace):
+        return False
+    if _I18N_EDIT.search(user_part) or _EN_EDIT_FALLBACK.search(user_part):
         return True
-    if has_structural_markup_cue(user_text):
+    if has_structural_markup_cue(user_part):
         return True
-    if has_web_path_cue(user_text, workspace=workspace) and not is_pure_question(user_text):
+    if has_web_path_cue(user_part, workspace=workspace) and not is_pure_question(user_part):
         return True
-    if paths_in_message(user_text, workspace=workspace) and not is_pure_question(user_text):
+    if paths_in_message(user_part, workspace=workspace) and not is_pure_question(user_part):
         return True
     return False
 

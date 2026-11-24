@@ -53,6 +53,7 @@ class CopyableRichLog(RichLog):
         return self.scroll_offset.y >= max(0, self.max_scroll_y - 1)
 
     def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
         self._follow_tail = self._wants_tail_follow()
 
     def watch_size(self, old_size, new_size) -> None:  # type: ignore[no-untyped-def]

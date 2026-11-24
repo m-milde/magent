@@ -566,7 +566,7 @@ class MAgentApp(App[None]):
                         highlight_cursor_line=False,
                         theme="css",
                         tab_behavior="focus",
-                        placeholder="Task… Screenshot: Win+Shift+S → Copy, then F2 or /attach (not Ctrl+V) · Enter send",
+                        placeholder="Task… F2 screenshot · or paste image path in quotes (C:\\path\\file.png) · Enter send",
                     )
                     yield Select(
                         MODE_SELECT_OPTIONS,

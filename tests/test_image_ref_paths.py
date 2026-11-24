@@ -1,0 +1,41 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.image_ref_paths import extract_image_path_strings, resolve_user_image_paths
+
+
+class ImageRefPathsTests(unittest.TestCase):
+    def test_extract_quoted_windows_path_with_spaces(self) -> None:
+        text = (
+            'read the image "C:\\Users\\me\\Desktop\\Screenshot 2026-11-24 204831.png"'
+        )
+        found = extract_image_path_strings(text)
+        self.assertEqual(len(found), 1)
+        self.assertIn("Screenshot 2026-11-24 204831.png", found[0])
+
+    def test_extract_unquoted_path(self) -> None:
+        text = r"see C:\temp\shot.png please"
+        found = extract_image_path_strings(text)
+        self.assertEqual(found, [r"C:\temp\shot.png"])
+
+    def test_resolve_imports_copy_into_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as ws, tempfile.TemporaryDirectory() as desk:
+            workspace = Path(ws)
+            src = Path(desk) / "ref.png"
+            src.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+            msg = f'use this image as a reference "{src}"'
+            paths, errors = resolve_user_image_paths(workspace, msg)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(paths), 1)
+            self.assertTrue(paths[0].is_file())
+            self.assertEqual(paths[0].parent.name, "attachments")
+            self.assertTrue(str(paths[0]).startswith(str(workspace)))
+
+
+if __name__ == "__main__":
+    unittest.main()
