@@ -57,7 +57,10 @@ class CopyableRichLog(RichLog):
 
     def watch_size(self, old_size, new_size) -> None:  # type: ignore[no-untyped-def]
         if self._follow_tail:
-            self.call_after_refresh(self.scroll_end, animate=False)
+            self.call_after_refresh(self._scroll_to_tail_immediate)
+
+    def _scroll_to_tail_immediate(self) -> None:
+        self.scroll_end(animate=False, immediate=True, x_axis=False)
 
     @property
     def allow_select(self) -> bool:
@@ -67,18 +70,21 @@ class CopyableRichLog(RichLog):
         self._plain_lines = [strip.text for strip in self.lines]
 
     def write(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-        if kwargs.get("scroll_end") is None:
-            kwargs["scroll_end"] = self._follow_tail
+        # Textual flushes early writes via write(*DeferredRender) — scroll_end is the 5th positional arg.
+        # Strip scroll_end here; we scroll after layout when _follow_tail (avoids duplicate kwargs + stuck scroll).
+        kwargs.pop("scroll_end", None)
+        if len(args) >= 5:
+            args = (*args[:4], None, *args[5:])
         result = super().write(*args, **kwargs)
         self._rebuild_plain_lines()
         if self._follow_tail:
-            self._follow_tail = self._wants_tail_follow()
+            self.call_after_refresh(self._scroll_to_tail_immediate)
         return result
 
     def scroll_to_tail(self) -> None:
         """Jump to latest output and resume tail-follow (e.g. End key)."""
         self._follow_tail = True
-        self.scroll_end(animate=False)
+        self._scroll_to_tail_immediate()
 
     def clear(self):  # type: ignore[no-untyped-def]
         result = super().clear()
@@ -134,6 +140,12 @@ class CopyableRichLog(RichLog):
             return strip
         cell_len = sum(seg.cell_length for seg in lines[0])
         return Strip(lines[0], cell_len)
+
+    def on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
+        self.focus(scroll_visible=False)
+
+    def on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
+        self.focus(scroll_visible=False)
 
     async def _on_click(self, event: events.Click) -> None:
         if event.widget is self:
