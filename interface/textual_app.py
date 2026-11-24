@@ -958,7 +958,7 @@ class MAgentApp(App[None]):
             )
         else:
             self.write_log(
-                "\n[dim]Nothing to stop — or still waiting on LM Studio (up to a few minutes). "
+                f"\n[dim]Nothing to stop — or still waiting on {config.MODEL_SERVER_NAME} (up to a few minutes). "
                 "Try Ctrl+C again or close the window.[/]\n"
             )
 
@@ -1017,7 +1017,7 @@ class MAgentApp(App[None]):
             ui.error(run.error)
         elif run.finished and not run.assistant_text:
             ui.status(
-                "Done (no visible text from model — it may have stopped early; resend or check LM Studio)."
+                f"Done (no visible text from model — it may have stopped early; resend or check {config.MODEL_SERVER_NAME})."
             )
         self.call_from_thread(self._sync_sidebar_from_session)
         self.call_from_thread(self._drain_prompt_queue)

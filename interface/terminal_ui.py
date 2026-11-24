@@ -76,19 +76,21 @@ class AgentUI:
         permission: PermissionMode,
         lm_online: bool,
     ) -> None:
-        model_line = model_id if model_id else ("—" if lm_online else "LM Studio offline")
+        from config import MODEL_SERVER_NAME, model_loaded_suffix
+
+        model_line = model_id if model_id else ("—" if lm_online else f"{MODEL_SERVER_NAME} offline")
         loaded = ""
         if model_id and lm_online:
             try:
                 for m in lmstudio.list_llms():
                     if m.id == model_id:
-                        loaded = " (loaded in LM Studio)" if m.loaded else " (will load on first request)"
+                        loaded = model_loaded_suffix(loaded=m.loaded)
                         break
             except Exception:
                 pass
 
         status = Text()
-        status.append("LM Studio: ", style="muted")
+        status.append(f"{MODEL_SERVER_NAME}: ", style="muted")
         status.append("Connected\n" if lm_online else "Not reachable\n", style="status.ok" if lm_online else "status.bad")
         status.append("Model: ", style="muted")
         status.append(f"{model_line}{loaded}\n", style="banner.title")
@@ -351,7 +353,9 @@ class AgentUI:
                 tags.append("current")
             suffix = f"  ({', '.join(tags)})" if tags else ""
             lines.append(f"  [{i}] {m.id}{suffix}")
-        console.print(Panel("\n".join(lines), title="LM Studio models", border_style="dim", box=panel_box()))
+        console.print(
+            Panel("\n".join(lines), title=f"{MODEL_SERVER_NAME} models", border_style="dim", box=panel_box())
+        )
 
     def sessions_table(self, rows: list[dict[str, str]], current_id: str | None) -> None:
         if not rows:
@@ -404,8 +408,8 @@ class AgentUI:
 | Command | Description |
 |---------|-------------|
 | `/help` | Show this help |
-| `/model` | List models; `/model qwen` to switch (loads in LM Studio) |
-| `/model sync` | Point agent at the model you loaded in LM Studio |
+| `/model` | List model aliases; `/model qwen` to switch |
+| `/model sync` | Match the agent to the server's active model |
 | `/plan` | Toggle PLAN (outline, no tools) |
 | `/ask` | Toggle ASK (read-only tools; explains / explores) |
 | `/act` | ACT mode — full tools (execute a plan or apply fixes) |
@@ -426,11 +430,11 @@ class AgentUI:
 | `/project` | Project memory paths |
 | `/project analyze` | Re-scan workspace + LLM refine memory |
 | `/project forget` | Drop past tasks + open threads from memory (keeps manual notes) |
-| `/doctor` | Health: LM Studio, workspace, verify.yaml, toolchain |
+| `/doctor` | Health: model server (llama or LM Studio), workspace, verify.yaml, toolchain |
 | `/serverlog [N]` | Last N lines of the llama-server log (default 30) |
 | `/smoke` | Built-in headless browser smoke (mAgent Playwright; not npm) |
 | `/verify` | List project hooks; `/verify run` runs them (FULL) |
-| `/status` | LM Studio, session, syntax toolchain (Node/tsc/esbuild) |
+| `/status` | Model server, session, syntax toolchain (Node/tsc/esbuild) |
 | `/exit` | Quit |
 
 Natural language tasks use the agent (tools: files, git, verify, PowerShell in full mode)."""

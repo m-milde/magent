@@ -7,7 +7,12 @@ from __future__ import annotations
 
 from core import lmstudio
 from core.llm_chat import _looks_like_tool_schema_spam
-from config import DOCTOR_TOOL_CALLING_TIMEOUT_SEC, LM_STUDIO_HOST
+from config import (
+    DOCTOR_TOOL_CALLING_TIMEOUT_SEC,
+    LLAMA_SERVER_ENABLED,
+    LM_STUDIO_HOST,
+    MODEL_SERVER_NAME,
+)
 
 _LIST_DIR_TOOL = [
     {
@@ -28,7 +33,7 @@ _LIST_DIR_TOOL = [
 def doctor_tool_calling_lines(model_id: str) -> list[str]:
     """One-shot OpenAI-style tool probe for /doctor."""
     if not lmstudio.is_reachable():
-        return ["Tool API smoke: skip (LM Studio offline)."]
+        return [f"Tool API smoke: skip ({MODEL_SERVER_NAME} offline)."]
     body = {
         "model": model_id,
         "messages": [
@@ -53,9 +58,14 @@ def doctor_tool_calling_lines(model_id: str) -> list[str]:
             timeout=DOCTOR_TOOL_CALLING_TIMEOUT_SEC,
         )
     except Exception as exc:
+        hint = (
+            "Check llama-server finished loading (/serverlog) and nothing else is on :8080."
+            if LLAMA_SERVER_ENABLED
+            else "Check that the model is loaded and Local Server is running in LM Studio."
+        )
         return [
             f"Tool API smoke: FAIL (HTTP {type(exc).__name__}: {str(exc)[:120]}).",
-            "Check that the model is loaded and Local Server is running.",
+            hint,
         ]
 
     choices = data.get("choices") or []

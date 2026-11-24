@@ -2,6 +2,8 @@
 
 Matches the repo **`run.bat`** / **`magent.cmd`** launcher and the Textual UI defaults.
 
+**Default stack:** Qwen Coder via **llama-server** on **:8080**, optional **Qwen2.5-VL** on **:8081**. See [LLAMA_SERVER.md](LLAMA_SERVER.md).
+
 ## Run
 
 From your **project folder** (recommended — that folder becomes the workspace):
@@ -23,17 +25,12 @@ C:\tools\magent\run.bat
 
 ## First launch
 
-### A — LM Studio only
+### A — Qwen Coder via llama-server (recommended)
 
-1. Start **LM Studio** on `http://127.0.0.1:1234` and load a **tool-capable** coding model.
-2. Run `magent` from the project directory (or `magent -w "D:\path"`).
+One-time: set `MAGENT_LLAMA_SERVER` and `MAGENT_LLAMA_MODEL` ([LLAMA_SERVER.md](LLAMA_SERVER.md)).  
+Run `magent` from the project folder — mAgent starts llama on **:8080** automatically.
 
-### B — Qwen Coder via llama-server (recommended for Qwen3 Coder)
-
-One-time: set `MAGENT_LLAMA_SERVER` and `MAGENT_LLAMA_MODEL` (see [LLAMA_SERVER.md](LLAMA_SERVER.md)).  
-Then run `magent` from the project folder — mAgent starts llama on **:8080** automatically.
-
-### C — Coder + screenshots (dual llama)
+### B — Coder + screenshots (dual llama)
 
 Add the vision model path (same guide, **Coder + vision** section):
 
@@ -42,6 +39,12 @@ setx MAGENT_VISION_LLAMA_MODEL "E:\models\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"
 ```
 
 Put **`mmproj-model-f16.gguf`** in the same folder. Open a **new** terminal, run `magent` — you should see **Coder model ready** and **Vision model ready**.
+
+### C — LM Studio only (alternative)
+
+1. Start **LM Studio** on `http://127.0.0.1:1234` and load a **tool-capable** coding model.
+2. Do **not** set `MAGENT_LLAMA_SERVER` / `MAGENT_LLAMA_MODEL`.
+3. Run `magent` from the project directory (or `magent -w "D:\path"`).
 
 **Auto project analyze** is off by default — use `/project analyze` when you want a memory refresh.
 

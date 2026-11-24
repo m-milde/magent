@@ -33,6 +33,48 @@ LLAMA_START_TIMEOUT_SEC = int(os.environ.get("MAGENT_LLAMA_START_TIMEOUT_SEC", "
 LLAMA_SERVER_ENABLED = bool(LLAMA_SERVER_EXE and LLAMA_MODEL_PATH)
 MODEL_SERVER_NAME = "llama-server" if LLAMA_SERVER_ENABLED else "LM Studio"
 
+
+def model_loaded_suffix(*, loaded: bool) -> str:
+    if LLAMA_SERVER_ENABLED:
+        return " (ready on llama-server)" if loaded else " (alias on llama-server)"
+    return " (loaded in LM Studio)" if loaded else " (will load on first request)"
+
+
+def model_list_help_line() -> str:
+    if LLAMA_SERVER_ENABLED:
+        return (
+            "Use `/model 2` or `/model qwen` to switch alias · "
+            "`/model sync` = match llama-server · change GGUF with MAGENT_LLAMA_MODEL"
+        )
+    return (
+        "Use `/model 2` or `/model qwen` to switch · "
+        "`/model sync` = match LM Studio's loaded model"
+    )
+
+
+def model_sync_empty_message() -> str:
+    if LLAMA_SERVER_ENABLED:
+        return "No model alias on llama-server. Use `/model <name>` or check `/serverlog`."
+    return "No model is loaded in LM Studio. Use `/model <name>` to choose one."
+
+
+def model_sync_switch_hint() -> str:
+    if LLAMA_SERVER_ENABLED:
+        return (
+            "If a task is still running, press Esc before changing MAGENT_LLAMA_MODEL "
+            "or restarting llama-server."
+        )
+    return (
+        "If a task is still running, press Esc to stop it before switching models in LM Studio."
+    )
+
+
+def model_preload_suffix(*, success: bool, error: str = "") -> str:
+    if LLAMA_SERVER_ENABLED:
+        return " (llama-server)" if success else (f" (note: {error})" if error else "")
+    return " (loaded in LM Studio)" if success else (f" (could not pre-load: {error})" if error else "")
+
+
 LM_STUDIO_HOST = os.environ.get(
     "MAGENT_LM_STUDIO_HOST",
     "http://127.0.0.1:8080" if LLAMA_SERVER_ENABLED else "http://127.0.0.1:1234",
@@ -220,7 +262,7 @@ WRITE_FILE_STREAM_WARN_CHARS = int(os.environ.get("MAGENT_WRITE_FILE_STREAM_WARN
 CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS = int(
     os.environ.get("MAGENT_CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS", "25000")
 )
-# Optional live tool-calling probe during /doctor (extra HTTP call to LM Studio).
+# Optional live tool-calling probe during /doctor (extra HTTP call to llama/LM Studio).
 DOCTOR_TOOL_CALLING_SMOKE = os.environ.get("MAGENT_DOCTOR_TOOL_SMOKE", "1").lower() not in (
     "0",
     "false",

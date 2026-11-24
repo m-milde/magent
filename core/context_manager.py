@@ -383,7 +383,7 @@ def doctor_context_lines(messages: list[dict[str, Any]]) -> list[str]:
     if seen == 0:
         return ["Context tool-call JSON: OK (no tool history in session yet)."]
     if need == 0:
-        return ["Context tool-call JSON: OK (LM Studio-safe)."]
+        return ["Context tool-call JSON: OK (OpenAI tool-args safe)."]
     return [
         f"Context tool-call JSON: {need}/{seen} tool block(s) need repair "
         "(auto-fixed on trim / before each model call)."

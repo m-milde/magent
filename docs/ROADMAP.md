@@ -1,6 +1,6 @@
 # mAgent improvement roadmap (trust + local-first)
 
-Positioning: **local LM Studio agent that proves disk changes** — not a Cursor IDE clone.
+Positioning: **local coding agent (llama-server + optional VLM) that proves disk changes** — not a Cursor IDE clone.
 
 ## Done (this program)
 
@@ -22,7 +22,7 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **ESLint in syntax gate** | Touched `.js`/`.ts` when project has eslint config |
 | **Edit preview (opt-in)** | `MAGENT_EDIT_PREVIEW=1` — diff + Apply/Reject before disk write |
 | **Chat `/settings`** | List/toggle options; persists `ui_settings.json` (sidebar UI reverted) |
-| **LM HTTP retries** | Transient LM Studio errors — `core/llm_retry.py` |
+| **LM HTTP retries** | Transient llama/LM Studio HTTP errors — `core/llm_retry.py` |
 | **Model profiles** | Per-family prompt/temperature — `core/model_profiles.py` |
 | **Relaxed edit_file** | `MAGENT_EDIT_FILE_RELAXED` — whitespace-tolerant matches |
 | **Turn gates module** | Syntax/delivery/… — `core/turn_gates.py` |
@@ -42,6 +42,7 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **apply_patch fuzzy** | Blank context wildcard, remove-line anchor, relaxed whitespace — `tools/patch_apply.py` |
 | **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
 | **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |
+| **Docs + UI: llama-first** | README, SETUP_GUIDE, QUICKSTART, `/doctor`/`/model`/`/status` use `MODEL_SERVER_NAME`; LM Studio = optional fallback |
 
 ## Next (planned)
 

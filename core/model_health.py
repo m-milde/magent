@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from config import MODEL_SERVER_NAME
 from core.vision import model_supports_vision
 
 
@@ -31,7 +32,8 @@ def doctor_model_lines(model_id: str) -> list[str]:
             )
         elif "instruct" in low and "coder" not in low:
             lines.append(
-                "Instruct model — verify tool calling in LM Studio. Coder-tuned models work better with mAgent."
+                f"Instruct model — verify tool calling on {MODEL_SERVER_NAME}. "
+                "Coder-tuned models work better with mAgent."
             )
     if model_supports_vision(model_id):
         lines.append("Vision-capable id — OK for /attach; smoke vision QA only for true VLMs.")

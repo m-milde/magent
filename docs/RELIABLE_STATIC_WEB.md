@@ -1,6 +1,6 @@
 # Reliable static HTML/CSS/JS with mAgent (small GPU)
 
-Practical setup for **vanilla static sites** (`index.html`, `css/`, `js/`) on **LM Studio** and a **~4 GB VRAM** GPU. mAgent verifies **paths and bytes on disk**, not a catalog of CSS classes or HTML widgets.
+Practical setup for **vanilla static sites** (`index.html`, `css/`, `js/`) with **Qwen Coder on llama-server** (or LM Studio) on a **~4 GB VRAM** GPU. mAgent verifies **paths and bytes on disk**, not a catalog of CSS classes or HTML widgets.
 
 Related: [TRUST_AND_VERIFICATION.md](TRUST_AND_VERIFICATION.md), [PLAYWRIGHT_VERIFY.md](PLAYWRIGHT_VERIFY.md).
 
@@ -16,7 +16,7 @@ After a successful turn you should see:
 
 ---
 
-## LM Studio (4 GB VRAM)
+## Models (4 GB VRAM) — llama-server recommended
 
 | Setting | Suggested |
 |---------|-----------|
@@ -143,8 +143,8 @@ Optional `verify.yaml` — use for **your** checks (e.g. `npm test`). The stock 
 ## Session workflow
 
 1. `magent -w "C:\path\to\your-static-site"`
-2. `/doctor` — LM Studio, tool smoke, Chromium
-3. `/model qwen3.5-9b` (or `/model sync` with LM Studio)
+2. `/doctor` — llama-server (or LM Studio), tool smoke, vision bridge, Chromium
+3. Pick a coder alias with `/model` or set `MAGENT_LLAMA_MODEL` to the right GGUF
 4. Small tasks; **`/clear`** between big unrelated tasks
 5. Read **Completion** + **Note (mAgent)** at the end of each turn
 6. Open `index.html` in the browser to confirm layout

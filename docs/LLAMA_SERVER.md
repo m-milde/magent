@@ -1,10 +1,12 @@
-# Qwen Coder without LM Studio (one window)
+# Primary setup: Qwen Coder + llama-server (one terminal)
 
-This is a second way to run mAgent. Instead of LM Studio, mAgent starts the model itself with a small program called **llama-server** (part of llama.cpp). You open **one** terminal, type `magent`, and that is it.
+This is the **recommended** way to run mAgent. mAgent starts **llama-server** (llama.cpp) for the coding model. You open **one** terminal in your project folder, type `magent`, and that is it — no LM Studio process while you work.
 
-**Why use it?** Qwen **Coder** models write their tool calls in a format LM Studio often does not understand, so mAgent cannot edit files with them. llama-server understands that format.
+**Why llama-server?** Qwen **Coder** models emit tool calls in a format LM Studio often mishandles; llama-server matches what mAgent expects for `edit_file`, `apply_patch`, and related tools.
 
-**LM Studio is still useful** — but only to **download** the model file. You do not need it running while you work.
+**Optional second server:** set **`MAGENT_VISION_LLAMA_MODEL`** for screenshots — VLM on **:8081**, coder stays on **:8080**.
+
+**LM Studio** is still handy to **download** GGUF files. **Alternative backend:** omit llama env vars and run LM Studio on `:1234` instead ([QUICKSTART.md](QUICKSTART.md) § C).
 
 ---
 

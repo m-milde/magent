@@ -167,7 +167,7 @@ Rules:
 - After every edit_file/write_file, read syntax_check in the tool result (auto-attached). If valid is false, fix and re-validate — never claim syntax is OK without validate_syntax showing valid=true.
 - validate_syntax: valid=null only means no validator for that extension (not success). verify_file only checks existence/size, not syntax.
 - Never claim syntax/theme/responsive OK while syntax_check or the gate reports FAIL/UNKNOWN on edited files.
-- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission. `/doctor` checks LM Studio and Chromium.
+- Optional `.local-agent/verify.yaml` for extra project commands (lint, tests); needs FULL permission. `/doctor` checks the model server (llama-server or LM Studio), vision bridge, and Chromium.
 - When editing code (CSS/HTML/JS/TSX/py/json), fix syntax errors in the lines you touch for this task; do not expand into unrelated theme/contrast work.
 - TypeScript/React: project tsc may report errors outside the file you edited — fix or explain blockers before finishing.
 - Use run_terminal for builds/tests in FULL mode.

@@ -28,7 +28,7 @@ from memory.session_memory import SessionRecord
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="mAgent (LM Studio)")
+    parser = argparse.ArgumentParser(description="mAgent (local llama-server or LM Studio)")
     parser.add_argument("-w", "--workspace", type=Path, default=None)
     parser.add_argument("-m", "--model", default=None)
     parser.add_argument("--read-only", action="store_true")

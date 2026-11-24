@@ -373,7 +373,7 @@ def run_web_smoke_gate(
             web_surface_touched=web_touched,
         ):
             hint = (
-                "Load a vision-capable model in LM Studio for HTML/CSS work, "
+                "Set MAGENT_VISION_LLAMA_MODEL (VLM on :8081) or load a vision model for HTML/CSS work, "
                 "or set config.BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
             )
             web_smoke.passed = False

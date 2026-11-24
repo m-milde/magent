@@ -1,27 +1,25 @@
 <!--
   Copyright (c) 2026 M.Milde <m.milde@gmail.com>
-  mAgent — local LM Studio coding agent — See LICENSE.
+  mAgent — local coding agent — See LICENSE.
 -->
 
 <p align="center">
-  <img src="magent.png" alt="mAgent — local LM Studio coding agent" width="320">
+  <img src="magent.png" alt="mAgent — local coding agent (llama-server + optional VLM)" width="320">
 </p>
 
 # mAgent
 
-Fully local coding agent: **LM Studio → tools → your project files**. No cloud APIs.
+Fully local coding agent: **Qwen Coder on llama-server → tools → your project files**. No cloud APIs.
 
-**LM Studio models (GGUF, etc.) are not part of this repo** — download and load them in LM Studio on your machine.
+GGUF models are **not part of this repo** — download once (LM Studio, Hugging Face, etc.) and point mAgent at the paths.
 
 ## Prerequisites
 
-1. [LM Studio](https://lmstudio.ai/) server on `http://127.0.0.1:1234`
-2. Python 3.11+
-3. A chat model with **tool / function calling** (Qwen Coder, Gemma with tools, etc.)
+1. **Python 3.11+**
+2. **llama.cpp `llama-server`** + **Qwen3 Coder** (or similar) GGUF — mAgent auto-starts the coder on **:8080** — see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md)
+3. Optional **screenshots:** **Qwen2.5-VL** GGUF + `mmproj` — second llama-server on **:8081** via `MAGENT_VISION_LLAMA_MODEL`
 
-**Qwen Coder without LM Studio:** mAgent can start **llama-server** for the coding model (one terminal, reliable tool calling) — see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md).
-
-**Screenshots with a text-only coder:** set **`MAGENT_VISION_LLAMA_MODEL`** (e.g. Qwen2.5-VL-3B + `mmproj`) and mAgent starts a **second** llama-server on **:8081**, describes images as text for the coder on **:8080**. Same `magent` launch from your **project folder** (not only from the install dir).
+**Alternative:** run a tool-capable model in [LM Studio](https://lmstudio.ai/) on `http://127.0.0.1:1234` (do **not** set `MAGENT_LLAMA_SERVER` / `MAGENT_LLAMA_MODEL`).
 
 **Setup guide (HTML):** open [`SETUP_GUIDE.html`](SETUP_GUIDE.html) in a browser, or `OPEN_SETUP_GUIDE.bat` on Windows.
 
@@ -35,35 +33,18 @@ cd magent
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-.\run.bat -w "C:\path\to\your\project"
-```
-
-### Run `magent` from any terminal (like other CLIs)
-
-**One-time (recommended):** from the mAgent repo folder, double-click or run:
-
-```powershell
+# One-time: MAGENT_LLAMA_SERVER + MAGENT_LLAMA_MODEL (see LLAMA_SERVER.md)
 .\install-cli.bat
 ```
 
-Open a **new** terminal. Then:
+Open a **new** terminal in your **project folder**:
 
 ```powershell
-magent -w "C:\path\to\your\project"
-magent --no-analyze -w "C:\path\to\another\project"
+cd C:\projects\my-site
+magent
 ```
 
-This adds the mAgent folder to your **user** `PATH` and uses `magent.cmd` (same as `run.bat`).
-
-**Alternative (venv only):** after `pip install -r requirements.txt`:
-
-**Windows:** see [docs/QUICKSTART.md](docs/QUICKSTART.md) (`run.bat`, Ctrl+Shift+Q quit).
-
-```powershell
-.\.venv\Scripts\pip install -e .
-.\.venv\Scripts\activate
-magent -w "C:\path\to\project"
-```
+Or: `magent -w "C:\path\to\your\project"`.
 
 | Flag | Effect |
 |------|--------|
@@ -72,12 +53,15 @@ magent -w "C:\path\to\project"
 | `--analyze` | Force re-scan project memory |
 | `--resume ID` | Restore session |
 
+**Windows details:** [docs/QUICKSTART.md](docs/QUICKSTART.md) (`run.bat`, Ctrl+Shift+Q quit).
+
 ## Features
 
 - **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all, drag-select + `Ctrl+C`); log **does not yank scroll** when you read older lines — scroll to bottom or **End** to follow live output; `Ctrl+Shift+Q` quit
 - **PLAN / ASK / ACT** — `/plan` outline without tools; `/ask` read-only exploration; `/act` edit and run full tools
-- **Screenshots / vision bridge** — `Ctrl+Shift+V`, **F2**, or `/attach` (Windows clipboard). Text-only coders use a **VLM sidecar** (auto llama on :8081 or LM Studio); **describe image** vs **fix bug from screenshot** are detected separately (fix turns keep edit tools)
-- **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads
+- **Dual llama auto-start** — coder **:8080** + optional VLM **:8081** when env is set; one `magent` launch from your project folder
+- **Screenshots / vision bridge** — `Ctrl+Shift+V`, **F2**, or `/attach` (Windows clipboard). VLM describes pixels as text for the coder; **describe image** vs **fix from screenshot** are separate modes
+- **Model control** — `/model`, `/model sync` (llama alias or LM Studio load)
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`
 - **Permissions** (`/permissions`): read-only → edit → full (shell needs **full**)
@@ -89,7 +73,7 @@ magent -w "C:\path\to\project"
 - **ESLint in syntax gate** — when the repo has eslint config, touched `.js`/`.ts` files are linted at gate time (`MAGENT_ESLINT_GATE=0` to disable)
 - **Edit preview** — optional `MAGENT_EDIT_PREVIEW=1`: unified diff + Apply/Reject before each write/edit/patch
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
-- **Context trim** — shrinks old tool output, sizes limit from LM Studio when possible; warns in status when full
+- **Context trim** — shrinks old tool output; sizes limit from server context when possible; warns in status when full
 - **Backups log** — file backups + `backups/…/changes.jsonl` so `/history` works after restart; **`/undo`** reverts the last turn
 - **FULL shell** — confirm each new command (allow once → skip repeats this session); see [docs/SHELL_SAFETY.md](docs/SHELL_SAFETY.md)
 
@@ -120,7 +104,7 @@ Use **`/diff path`** after resume before more destructive edits. One active agen
 
 Open the **mAgent** repo as the workspace (so `main.py` and `.venv` resolve). **Terminal → Run Task…** and pick e.g. **mAgent: Classic UI (IDE terminal)** or **mAgent: Textual UI** — you’ll be prompted for the project path (`-w`); default is the opened folder.
 
-Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be running first.
+Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). With llama setup, mAgent starts the model; with LM Studio-only setup, start LM Studio first.
 
 ## Configuration (`config.py`)
 
@@ -136,10 +120,12 @@ Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be runn
 | `MAX_WORK_CLAIM_RETRIES` | `4` | Retries for work-claim / target-file gates |
 | `SHELL_CONFIRM_EVERY` | `True` | Prompt before each `run_terminal` in FULL (session allowlist on Allow) |
 | `CONTEXT_LIMIT_CHARS` | `120000` | Chat history cap before trim (tool blobs shrunk first) |
-| `CONTEXT_LIMIT_TOKENS` | `None` | Optional fixed token cap (overrides LM Studio sizing) |
+| `CONTEXT_LIMIT_TOKENS` | `None` | Optional fixed token cap (overrides server context sizing) |
 | `SYSTEM_PROMPT_WEB_RULES` | `True` | Extra HTML/smoke rules only if workspace has `index.html` |
 
-**Environment (optional):** `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL` (coder llama-server, see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md)), `MAGENT_VISION_LLAMA_MODEL` (+ optional `MAGENT_VISION_MMPROJ`, `MAGENT_VISION_LLAMA_ARGS`), `MAGENT_LLAMA_ARGS`, `MAGENT_LM_STUDIO_HOST`, `MAGENT_MAX_AGENT_ITERATIONS`, `MAGENT_POWER_PROFILE`, `MAGENT_CONTEXT_LIMIT_*`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
+**Environment (primary):** `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL` (coder), `MAGENT_VISION_LLAMA_MODEL` (+ optional `MAGENT_VISION_MMPROJ`, `MAGENT_VISION_LLAMA_ARGS`), `MAGENT_LLAMA_ARGS`, `MAGENT_MAX_AGENT_ITERATIONS`, `MAGENT_POWER_PROFILE`, `MAGENT_CONTEXT_LIMIT_*`, `MAGENT_SHELL_CONFIRM_EVERY=0`.
+
+**Environment (LM Studio fallback):** `MAGENT_LM_STUDIO_HOST`, `MAGENT_LM_STUDIO_API_KEY` — used when llama env is not set.
 
 **Tools:** `read_file` accepts `start_line`, `end_line`, `line_numbers` for large files.
 
@@ -159,7 +145,7 @@ python -m unittest discover -s tests -v
 
 If you already use `run.bat`, activate the same env first: `.\.venv\Scripts\Activate.ps1`, then run the tests above. Python **3.11+**. Runtime deps: `requirements.txt`; `pyproject.toml` is metadata only. Optional: `requirements-dev.txt` (pytest).
 
-**CI:** On push/PR to `main`/`master`, Actions installs `requirements.txt` and runs the unittest suite on Ubuntu (no LM Studio, no live browser smoke).
+**CI:** On push/PR to `main`/`master`, Actions installs `requirements.txt` and runs the unittest suite on Ubuntu (no live llama/LM Studio, no live browser smoke).
 
 Pull requests should keep tests green; add or update tests under `tests/` when behavior changes.
 
@@ -170,7 +156,8 @@ See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for behavio
 ```
 main.py                 # Entry
 interface/textual_app.py
-core/execution_loop.py    # Agent + LM Studio + trust gates
+core/execution_loop.py    # Agent + local LLM + trust gates
+core/llama_server.py      # Auto-start coder :8080 + VLM :8081
 core/turn_integrity.py    # Work-claim / target-file gates
 tools/                    # Filesystem, git, shell, verification
 tools/validator_capabilities.py  # Node/tsc/esbuild probe
@@ -178,8 +165,8 @@ security/                 # Workspace guard, confirms, diff_format
 memory/                   # Sessions + project memory
 docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
 docs/ROADMAP.md                 # Feature tiers + what's done / next
-docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU + LM Studio
-docs/LLAMA_SERVER.md            # llama-server + optional dual VLM on :8081
+docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU
+docs/LLAMA_SERVER.md            # Primary setup: llama + optional dual VLM
 ```
 
 ## License

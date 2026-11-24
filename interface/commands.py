@@ -309,9 +309,12 @@ def handle_slash_command(
         from tools.project_verify import doctor_verify_lines
         from tools.verification import toolchain_status_lines
 
+        from config import LM_STUDIO_HOST, MODEL_SERVER_NAME
+        from tools.status_report import vision_line
+
         ws = session.workspace.resolve()
         online = lmstudio.is_reachable()
-        ui.status(f"LM Studio: {'online' if online else 'offline'}")
+        ui.status(f"{MODEL_SERVER_NAME}: {'online' if online else 'offline'} ({LM_STUDIO_HOST})")
         ui.status(f"Workspace: {ws}")
         ui.status(f"Writable: {os.access(ws, os.W_OK)}")
         ui.status(f"Permission: {session.permission.value}")
@@ -328,7 +331,7 @@ def handle_slash_command(
         from core.model_health import doctor_model_lines
 
         session.trim_messages()
-        ui.status(f"LM Studio HTTP timeout: {LLM_TIMEOUT_SEC}s (MAGENT_LLM_TIMEOUT_SEC).")
+        ui.status(f"{MODEL_SERVER_NAME} HTTP timeout: {LLM_TIMEOUT_SEC}s (MAGENT_LLM_TIMEOUT_SEC).")
         if WRITE_FILE_STREAM_WARN_CHARS > 0:
             ui.status(
                 f"Large write_file stream warn: ≥{WRITE_FILE_STREAM_WARN_CHARS} chars "
@@ -338,15 +341,16 @@ def handle_slash_command(
             ui.status(line)
         for line in doctor_model_lines(session.model_id):
             ui.status(line)
+        ui.status(vision_line(session.model_id))
         if DOCTOR_TOOL_CALLING_SMOKE:
-            ui.status("Running tool API smoke (one LM Studio call)…")
+            ui.status(f"Running tool API smoke (one {MODEL_SERVER_NAME} call)…")
             for line in doctor_tool_calling_lines(session.model_id):
                 ui.status(line)
         else:
             ui.status("Tool API smoke: skipped (MAGENT_DOCTOR_TOOL_SMOKE=0).")
         ctx_tok = lmstudio.model_context_tokens(session.model_id)
         if ctx_tok:
-            ui.status(f"LM Studio context length: {ctx_tok} tokens (for {session.model_id}).")
+            ui.status(f"{MODEL_SERVER_NAME} context length: {ctx_tok} tokens (for {session.model_id}).")
         return CommandResult(True)
 
     if cmd == "/verify":
@@ -452,8 +456,10 @@ def handle_slash_command(
         )
         from tools.verification import toolchain_status_lines
 
+        from config import LM_STUDIO_HOST, MODEL_SERVER_NAME
+
         online = lmstudio.is_reachable()
-        ui.status(f"LM Studio: {'online' if online else 'offline'}")
+        ui.status(f"{MODEL_SERVER_NAME}: {'online' if online else 'offline'} ({LM_STUDIO_HOST})")
         ui.status(f"Model: {session.model_id}")
         ui.status(vision_line(session.model_id))
         ui.status(f"Workspace: {session.workspace.resolve()}")
@@ -580,29 +586,32 @@ def handle_slash_command(
         return CommandResult(True)
 
     if cmd == "/model":
+        from config import (
+            MODEL_SERVER_NAME,
+            model_list_help_line,
+            model_preload_suffix,
+            model_sync_empty_message,
+            model_sync_switch_hint,
+        )
+
         try:
             llms = lmstudio.list_llms()
         except Exception as e:
-            ui.error(f"Cannot reach LM Studio: {e}")
+            ui.error(f"Cannot reach {MODEL_SERVER_NAME}: {e}")
             return CommandResult(True)
         if not args:
             ui.models_table(llms, session.model_id)
-            ui.status(
-                "Use `/model 2` or `/model qwen` to switch · `/model sync` = match LM Studio's loaded model"
-            )
+            ui.status(model_list_help_line())
             return CommandResult(True)
         if args[0].lower() == "sync":
             loaded = [m for m in llms if m.loaded]
             if not loaded:
-                ui.status("No model is loaded in LM Studio. Use `/model <name>` to choose one.")
+                ui.status(model_sync_empty_message())
                 return CommandResult(True)
             if len(loaded) == 1:
                 session.model_id = loaded[0]
                 session.persist()
-                ui.status(
-                    f"Synced agent → {loaded[0]}. "
-                    "If a task is still running, press Esc to stop it before switching models in LM Studio."
-                )
+                ui.status(f"Synced agent → {loaded[0]}. {model_sync_switch_hint()}")
                 return CommandResult(True)
             ui.models_table(llms, session.model_id)
             ui.status("Several models are loaded — pick one with `/model <#>` or `/model <partial-name>`.")
@@ -616,9 +625,9 @@ def handle_slash_command(
         load_msg = ""
         try:
             lmstudio.ensure_model_loaded(new_id)
-            load_msg = " (loaded in LM Studio)"
+            load_msg = model_preload_suffix(success=True)
         except Exception as e:
-            load_msg = f" (could not pre-load: {e})"
+            load_msg = model_preload_suffix(success=False, error=str(e))
         session.persist()
         ui.status(
             f"Model → {new_id}{load_msg}. "

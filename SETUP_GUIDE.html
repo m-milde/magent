@@ -15,7 +15,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 
-<meta name="description" content="mAgent setup: LM Studio, Python agent, workspace tools, sessions, and full-screen Textual UI — fully local coding assistant.">
+<meta name="description" content="mAgent setup: Qwen Coder on llama-server, optional VLM, Python agent, workspace tools — fully local coding assistant.">
 
 <title>mAgent — Setup Guide</title>
 <link rel="icon" href="magent.png" type="image/png">
@@ -910,10 +910,10 @@
 
 <header class="hero">
 
-  <img src="magent.png" alt="mAgent — local LM Studio coding agent" class="hero-logo" width="320" height="86" decoding="async">
+  <img src="magent.png" alt="mAgent — local coding agent (llama-server + optional VLM)" class="hero-logo" width="320" height="86" decoding="async">
   <h1 class="sr-only">mAgent</h1>
 
-  <p class="lead">Describe what you want in plain English. <strong>LM Studio</strong> drives a local agent that reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs.</p>
+  <p class="lead">Describe what you want in plain English. <strong>llama-server</strong> runs <strong>Qwen Coder</strong> (and an optional VLM for screenshots); mAgent reads your project, edits files, runs PowerShell, and remembers context — no cloud APIs.</p>
 
   <div class="flow" aria-label="Agent pipeline">
 
@@ -921,7 +921,7 @@
 
     <span>mAgent</span><b>→</b>
 
-    <span>LM Studio</span><b>→</b>
+    <span>llama-server</span><b>→</b>
 
     <span>Tools</span><b>→</b>
 
@@ -944,23 +944,23 @@
       <a href="#overview">Overview</a>
 
       <div class="toc-group">
-        <div class="toc-group-label">Setup (1–7)</div>
-        <a href="#step-1" class="toc-indent">1. LM Studio</a>
-        <a href="#step-2" class="toc-indent">2. Python &amp; venv</a>
-        <a href="#step-3" class="toc-indent">3. Install agent</a>
-        <a href="#step-4" class="toc-indent">4. Pick a model</a>
-        <a href="#step-5" class="toc-indent">5. First run</a>
-        <a href="#step-6" class="toc-indent">6. Workspace &amp; memory</a>
-        <a href="#step-7" class="toc-indent">7. Backup folder</a>
-      </div>
-
-      <div class="toc-group">
-        <div class="toc-group-label">Coder model without LM Studio</div>
+        <div class="toc-group-label">Recommended — Qwen + llama</div>
         <a href="#llama-coder">Qwen Coder + llama-server</a>
         <a href="#llama-setup" class="toc-indent">One-time setup</a>
         <a href="#llama-daily" class="toc-indent">Every day</a>
         <a href="#llama-vision" class="toc-indent">Coder + screenshots (VLM)</a>
         <a href="#llama-help" class="toc-indent">If something goes wrong</a>
+      </div>
+
+      <div class="toc-group">
+        <div class="toc-group-label">Agent install (1–7)</div>
+        <a href="#step-2" class="toc-indent">1. Python &amp; venv</a>
+        <a href="#step-3" class="toc-indent">2. Install agent</a>
+        <a href="#step-5" class="toc-indent">3. First run</a>
+        <a href="#step-6" class="toc-indent">4. Workspace &amp; memory</a>
+        <a href="#step-7" class="toc-indent">5. Backup folder</a>
+        <a href="#step-1" class="toc-indent">Optional: LM Studio instead</a>
+        <a href="#step-4" class="toc-indent">LM Studio: pick model</a>
       </div>
 
       <div class="toc-group">
@@ -995,8 +995,8 @@
     <div class="tools">
       <div class="tool"><b>Windows 10 / 11</b><small>64-bit · Windows Terminal recommended</small></div>
       <div class="tool"><b>Python 3.11+</b><small>3.12 tested · from python.org or Microsoft Store</small></div>
-      <div class="tool"><b>LM Studio</b><small>Local server on port <code>1234</code></small></div>
-      <div class="tool"><b>Tool-capable LLM</b><small>Qwen 2.5 Coder, etc. · Gemma may be weak on tools</small></div>
+      <div class="tool"><b>llama-server</b><small>Qwen Coder on <code>:8080</code> · VLM on <code>:8081</code></small></div>
+      <div class="tool"><b>Tool-capable LLM</b><small>Qwen3 Coder (recommended) · Gemma may be weak on tools</small></div>
     </div>
 
     <div class="table-wrap">
@@ -1005,7 +1005,8 @@
       <tbody>
       <tr><td><code>main.py</code></td><td>Starts the agent (Textual UI by default)</td></tr>
       <tr><td><code>run.bat</code></td><td>Creates venv if needed, then launches</td></tr>
-      <tr><td><code>http://127.0.0.1:1234</code></td><td>LM Studio OpenAI-compatible API</td></tr>
+      <tr><td><code>http://127.0.0.1:8080</code></td><td>Coder llama-server (OpenAI-compatible API)</td></tr>
+      <tr><td><code>http://127.0.0.1:8081</code></td><td>Vision llama-server when <code>MAGENT_VISION_LLAMA_MODEL</code> is set</td></tr>
       <tr><td>Your project folder</td><td>Workspace — all file tools stay inside it</td></tr>
       </tbody>
     </table>
@@ -1014,7 +1015,9 @@
   </div>
 
   <section class="card step" id="step-1" data-step="1">
-    <h2>1 — Install and start LM Studio</h2>
+    <h2>Optional — LM Studio instead of llama-server</h2>
+    <p class="muted">Skip this block if you use <a href="#llama-coder">Qwen Coder + llama-server</a> (recommended).</p>
+    <h3>Install and start LM Studio</h3>
     <ol>
       <li>Install <a href="https://lmstudio.ai/" target="_blank" rel="noopener">LM Studio</a> if you do not have it yet.</li>
       <li>Download a <b>chat</b> model that supports <b>function / tool calling</b> (try Qwen 2.5 Coder 7B or similar).</li>
@@ -1051,7 +1054,7 @@ pip install -r requirements.txt</pre></div>
     <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt</pre></div>
-    <p class="muted">Packages: <code>openai</code> (LM Studio client), <code>rich</code>, <code>prompt_toolkit</code>, <code>textual</code>.</p>
+    <p class="muted">Packages: <code>openai</code> (HTTP client for llama/LM Studio APIs), <code>rich</code>, <code>prompt_toolkit</code>, <code>textual</code>.</p>
   </section>
 
   <section class="card step" id="step-4" data-step="4">
@@ -1066,7 +1069,7 @@ pip install -r requirements.txt</pre></div>
   <section class="card step" id="step-5" data-step="5">
     <h2>5 — First run</h2>
     <ol>
-      <li>Start LM Studio server (port 1234).</li>
+      <li><b>llama setup:</b> set <code>MAGENT_LLAMA_SERVER</code> + <code>MAGENT_LLAMA_MODEL</code>, new terminal, <code>magent</code> from your project folder — see <a href="#llama-coder">Qwen + llama</a>. <b>Or LM Studio:</b> start local server on port 1234.</li>
       <li>Run the agent pointing at a real project folder:</li>
     </ol>
     <div class="code"><button type="button" class="copy">Copy</button><pre>cd "your-clone/magent"
@@ -1098,9 +1101,9 @@ pip install -r requirements.txt</pre></div>
     <p>Per-edit file backups live in <code>your-clone/magent\backups\</code> (hashed by workspace). Use <code>/history</code>, <code>/diff path</code>, <code>/rollback path</code>.</p>
   </section>
 
-  <h2 class="section-title" id="llama-coder">Qwen Coder without LM Studio (one window)</h2>
+  <h2 class="section-title" id="llama-coder">Recommended — Qwen Coder + llama-server (one window)</h2>
   <div class="card">
-    <p>This is a second way to run mAgent. Instead of LM Studio, mAgent starts the model itself with a small program called <b>llama-server</b> (part of llama.cpp). You open <b>one</b> terminal, type <code>magent</code>, and that is it.</p>
+    <p>mAgent starts the coding model with <b>llama-server</b> (part of llama.cpp). You open <b>one</b> terminal in your project folder, type <code>magent</code>, and that is it.</p>
     <p><b>Why?</b> Qwen <b>Coder</b> models write their tool calls in a format LM Studio often does not understand, so mAgent cannot edit files with them. llama-server understands that format.</p>
     <p><b>LM Studio is still useful</b> — but only to <b>download</b> the model file. It does not need to run while you work.</p>
     <div class="note"><b>You need:</b> at least <b>24 GB RAM</b> (32 GB better) for Qwen3-Coder-30B, and about 18 GB of free disk space. With 16 GB RAM, use a smaller model such as Qwen2.5-Coder-7B.</div>
@@ -1195,7 +1198,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
   <h2 class="section-title" id="daily">Every day</h2>
   <div class="card">
     <ol>
-      <li>Start <b>LM Studio</b> → enable local server. (Using the <a href="#llama-coder">Qwen Coder + llama-server</a> setup? Skip this — mAgent starts the model itself.)</li>
+      <li><b>Default:</b> <code>magent</code> from your project folder — llama starts Qwen Coder on <code>:8080</code> (and VLM on <code>:8081</code> if configured). <b>LM Studio path:</b> start local server first — see <a href="#step-1">optional LM Studio</a>.</li>
       <li>Open PowerShell in your <b>project</b> folder → <code>magent</code> (after <code>install-cli.bat</code>) or <code>.\run.bat -w "your project"</code> from the mAgent clone.</li>
       <li>Describe tasks in natural language or use slash commands (see below).</li>
       <li>Use <code>/permissions</code> to cycle modes before asking for shell commands.</li>
@@ -1221,7 +1224,7 @@ python main.py --resume abc123def456</pre></div>
     <div class="table-wrap"><table>
       <tr><th>Command</th><th>Action</th></tr>
       <tr><td><code>/help</code></td><td>Command list</td></tr>
-      <tr><td><code>/model</code> · <code>/model 2</code></td><td>List or switch LM Studio model</td></tr>
+      <tr><td><code>/model</code> · <code>/model 2</code></td><td>List or switch model alias (llama or LM Studio)</td></tr>
       <tr><td><code>/workspace [path]</code></td><td>Show or change project root</td></tr>
       <tr><td><code>/permissions</code></td><td>Cycle read-only → edit → full</td></tr>
       <tr><td><code>/project analyze</code></td><td>Re-scan project memory</td></tr>
@@ -1230,7 +1233,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
       <tr><td><code>/attach</code></td><td>Clipboard image (Windows) — describe vs fix; see <a href="#llama-vision">Coder + VLM</a></td></tr>
       <tr><td><code>/settings</code></td><td>Trust gates, browser smoke, <code>smoke_vision_on_edit</code>, contrast, …</td></tr>
-      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, <b>tool API smoke</b>, Playwright, toolchain</td></tr>
+      <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>llama-server, vision bridge, <b>tool API smoke</b>, Playwright, toolchain</td></tr>
       <tr><td><code>/serverlog</code> · <code>/serverlog vision</code></td><td>Coder or VLM llama-server log (when auto-started)</td></tr>
       <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
     </table></div>
@@ -1240,7 +1243,7 @@ python main.py --resume abc123def456</pre></div>
   <div class="card">
     <p><b>Large files:</b> the agent can call <code>read_file</code> with <code>start_line</code> / <code>end_line</code> so context stays small.</p>
     <p><b>Context:</b> long chats are trimmed automatically (old tool output shrunk first). Status bar may warn when near the limit — use <code>/clear</code> if the model forgets earlier steps.</p>
-    <p><b>LM Studio URL/key:</b> set <code>MAGENT_LM_STUDIO_HOST</code> or <code>MAGENT_LM_STUDIO_API_KEY</code> before <code>run.bat</code> if not using default <code>127.0.0.1:1234</code>.</p>
+    <p><b>API host:</b> with llama, defaults are <code>:8080</code> (coder) and <code>:8081</code> (vision). LM Studio-only: <code>MAGENT_LM_STUDIO_HOST</code> (default <code>127.0.0.1:1234</code>) · <code>MAGENT_LM_STUDIO_API_KEY</code> optional.</p>
     <p><b>Developers:</b> <code>python -m unittest discover -s tests</code> · see <code>IMPROVEMENTS.md</code> for roadmap (macOS support deferred).</p>
   </div>
 
@@ -1298,7 +1301,7 @@ Run npm run build and report errors.</pre></div>
 
   <h2 class="section-title" id="reliable-prompts">Reliable prompts and small GPUs</h2>
   <div class="card">
-    <p>mAgent is predictable when the <b>task scope</b>, <b>files on disk</b>, and <b>LM Studio load</b> match what the model can do on your hardware.</p>
+    <p>mAgent is predictable when the <b>task scope</b>, <b>files on disk</b>, and <b>model load</b> (llama Qwen Coder + optional VLM) match what your hardware can run.</p>
     <h3 style="margin-top:1.25rem;font-size:1.05rem;">Scope in the user prompt</h3>
   <ul>
     <li>State a <b>count</b> when it matters: <i>“exactly 2 loaders”</i>, <i>“single page, one animation”</i>.</li>
@@ -1309,7 +1312,7 @@ Run npm run build and report errors.</pre></div>
     <p>If <code>index.html</code> has <code>href</code> / <code>src</code> to local <code>.css</code> or <code>.js</code>, those files must exist in the same turn. mAgent warns on save (<code>linked_assets_missing</code>) and the syntax gate reports <code>FAIL [MISSING FILE]</code> until they are created.</p>
     <h3 style="margin-top:1.25rem;font-size:1.05rem;">4 GB GPU chunking (e.g. GTX 1050 Ti)</h3>
     <ul>
-      <li>LM Studio: load <b>one</b> model, lower <b>context length</b> (often <b>8k–16k</b> instead of 128k).</li>
+      <li>llama: tune <code>MAGENT_LLAMA_ARGS</code> / <code>MAGENT_VISION_LLAMA_ARGS</code> — lower <code>-c</code> (often <b>8k–16k</b> on 4&nbsp;GB).</li>
       <li>Prefer <b>smaller coders</b> (7B Q4) and <code>/doctor</code> — includes a <b>tool API smoke</b> (one <code>list_directory</code> call).</li>
       <li>Large <code>write_file</code> streams show a status warning from <code>MAGENT_WRITE_FILE_STREAM_WARN_CHARS</code> (default <b>12000</b> chars; set <b>0</b> to disable).</li>
       <li>After cancel, timeout, or invalid tool JSON, session history trims huge tool blobs via <code>MAGENT_CONTEXT_ABORTED_TOOL_ARG_MAX_CHARS</code> (default <b>25000</b>).</li>
@@ -1327,7 +1330,7 @@ Run npm run build and report errors.</pre></div>
   <div class="card">
     <div class="table-wrap"><table>
       <tr><th>Problem</th><th>Fix</th></tr>
-      <tr><td>Cannot reach LM Studio</td><td>Start local server in LM Studio; confirm <code>http://127.0.0.1:1234/v1/models</code> in browser.</td></tr>
+      <tr><td>Cannot reach model server</td><td>llama: <code>/serverlog</code>, check <code>MAGENT_LLAMA_*</code> env · LM Studio: start server · browser: <code>http://127.0.0.1:8080/v1/models</code> or <code>:1234</code></td></tr>
       <tr><td>Model chats but never uses tools</td><td><code>/doctor</code> for hints · use Qwen2.5-Coder (or similar) · avoid generic “uncensored” chat models in Agent mode.</td></tr>
       <tr><td>Garbled status / schema spam</td><td>Model is not tool-calling — Esc, switch coder model, <code>/clear</code> if needed.</td></tr>
       <tr><td><code>Shell execution requires FULL ACCESS</code></td><td>Type <code>/permissions</code> until mode is <b>full</b>.</td></tr>
@@ -1346,7 +1349,7 @@ Run npm run build and report errors.</pre></div>
 
 <footer>
 
-  mAgent · LM Studio · November 2026 ·
+  mAgent · llama-server + Qwen Coder · November 2026 ·
 
   <a href="README.md">README.md</a>
 

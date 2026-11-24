@@ -4,7 +4,7 @@
 # See LICENSE.
 
 #!/usr/bin/env python3
-"""mAgent — interactive terminal agent (LM Studio, local-only)."""
+"""mAgent — interactive terminal agent (local llama-server + optional VLM, or LM Studio)."""
 
 from __future__ import annotations
 

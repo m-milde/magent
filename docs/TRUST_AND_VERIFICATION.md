@@ -3,7 +3,7 @@
 This document describes how mAgent checks edits today and planned improvements (Phases C–E).  
 **Primary stack assumed:** HTML, CSS, JS, Python, React + TypeScript.
 
-**Static HTML on a small GPU:** see [RELIABLE_STATIC_WEB.md](RELIABLE_STATIC_WEB.md) (LM Studio models, `config.py` profile, prompts).
+**Static HTML on a small GPU:** see [RELIABLE_STATIC_WEB.md](RELIABLE_STATIC_WEB.md) (llama + Qwen, `config.py` profile, prompts).
 
 ## Implemented: Phase A — completion gate
 
@@ -119,7 +119,7 @@ After each successful `write_file` / `edit_file`:
 | `VERIFY_GATE_SKIP_WITHOUT_FULL` | `True` | If `False`, missing FULL blocks when verify.yaml exists |
 | `PROMPT_FOR_FULL_SHELL` | `True` | Allow/Deny dialog for verify.yaml (and blocked `run_terminal`) before skipping |
 
-**Commands:** `/doctor` (LM Studio + verify.yaml sanity), `/verify` (list hooks), `/verify run` (dry-run all hooks; use `/verify run index.html` to test matches).
+**Commands:** `/doctor` (model server + vision + verify.yaml sanity), `/verify` (list hooks), `/verify run` (dry-run all hooks; use `/verify run index.html` to test matches).
 
 **Typical React/TS:** `npx tsc --noEmit`, `npm run lint`, `npm test` as `after_edit` entries with `match` globs.
 
@@ -136,13 +136,13 @@ After each successful `write_file` / `edit_file`:
 | PLAN then ACT | Multi-file React work stays structured. |
 | Install Node + `typescript` in project | Required for `.js` and React `.ts`/`.tsx` checks. |
 | Scoped fix prompts | e.g. “fix lines 146–152” — avoids 10+ min LM waits on huge files (client timeout ~600s). |
-| Ctrl+C | Cancel a stuck step; LM Studio may still need Stop if generation continues. |
+| Ctrl+C | Cancel a stuck step; llama-server/LM Studio may still finish unless the client disconnects. |
 
 ---
 
 ## Phase E — product hardening (planned)
 
-- **`/doctor`**: LM Studio, Node/tsc on PATH, workspace writable, optional `verify.yaml` valid.
+- **`/doctor`**: llama-server or LM Studio, Node/tsc on PATH, workspace writable, optional `verify.yaml` valid.
 - **Regression fixtures** for mAgent’s own `validate_syntax` / gate behavior.
 - **Optional diff review** before large writes in EDIT mode.
 - **UI badges** on the sidebar: last gate pass/fail/unknown per session.
