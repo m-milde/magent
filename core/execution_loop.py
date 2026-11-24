@@ -24,10 +24,12 @@ from core.openai_client import create_lm_studio_client
 from core import lmstudio
 from core.context_manager import estimate_message_chars, repair_tool_arguments, trim_context
 from core.llm_errors import friendly_llm_error
+from core.llm_retry import is_transient_llm_error
 from core.turn_repair import cap_tool_result, repair_orphan_tool_calls, sanitize_tool_history
 from core.llm_stream_stats import SessionTokenTotals, StreamProgress, chars_to_token_estimate
 from core.conversation import (
     augment_user_text_for_read_turn,
+    augment_user_text_for_vision_fix,
     augment_user_text_for_vision_qa,
     build_system_prompt_for_turn,
 )
@@ -67,6 +69,7 @@ from core.intent_signals import (
     turn_scope_user_suffix,
     user_minimal_edit_scope,
     user_read_only_intent,
+    user_has_edit_intent,
     user_vision_qa_intent,
     user_scoped_edit_turn,
     user_visual_qa_intent,
@@ -525,8 +528,11 @@ class AgentSession:
                 vision_bridged = True
 
         vision_qa_turn = vision_bridged and user_vision_qa_intent(
-            user_text, vision_summary_in_message=vision_bridged
+            user_text,
+            vision_summary_in_message=vision_bridged,
+            workspace=self.workspace,
         )
+        vision_fix_turn = vision_bridged and user_has_edit_intent(user_text, self.workspace)
         read_only_turn = (
             self.ask_mode or user_read_only_intent(user_text, self.workspace)
         ) and not vision_qa_turn
@@ -538,6 +544,8 @@ class AgentSession:
         )
         if vision_qa_turn and isinstance(user_content, str):
             user_content = augment_user_text_for_vision_qa(user_content)
+        elif vision_fix_turn and isinstance(user_content, str):
+            user_content = augment_user_text_for_vision_fix(user_content)
         elif read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
         elif scoped_edit_turn and isinstance(user_content, str):
@@ -571,6 +579,10 @@ class AgentSession:
             ui.activity_note("Ask mode — read-only tools (use /act to edit)")
         elif vision_qa_turn:
             ui.activity_note("Image Q&A — answer from vision summary (no project scan)")
+        elif vision_fix_turn:
+            ui.activity_note(
+                "Screenshot bug reference — fix in code using the vision summary"
+            )
         elif read_only_turn:
             ui.activity_note(
                 "Read/explain request — no file edits this turn (ask for a change to edit)"
@@ -676,6 +688,8 @@ class AgentSession:
                         ui.activity_note(
                             f"Streaming unavailable ({llm_err[:120]}) — using single response"
                         )
+                        if is_transient_llm_error(llm_err):
+                            time.sleep(2.0)
                         message, llm_err, llm_progress = complete_chat(
                             self.client,
                             model=self.model_id,
@@ -1004,6 +1018,25 @@ class AgentSession:
                                                 "4–10 contiguous lines into old_string (no literal \\n in "
                                                 "JSON). Earlier reads may have been trimmed from context.",
                                             )
+                                    elif name == "apply_patch":
+                                        err = str(result.get("error") or "")
+                                        rel = rel_path.strip() if rel_path else tool_path
+                                        if "context mismatch" in err or "did not match" in err:
+                                            push_guidance(
+                                                self.messages,
+                                                f"apply_patch on {rel} failed: hunk context must match "
+                                                "the file exactly (spaces, comments, blank lines). "
+                                                "read_file with line_numbers true on that path, then "
+                                                "use edit_file with a 4–10 line old_string copied verbatim "
+                                                "— often more reliable than apply_patch with local models.",
+                                            )
+                                        elif result.get("no_op"):
+                                            push_guidance(
+                                                self.messages,
+                                                f"apply_patch on {rel}: patch matched file but changed "
+                                                "nothing — read_file and try a different hunk or edit_file.",
+                                            )
+                                    if name in ("edit_file", "apply_patch"):
                                         self.trim_messages(ui)
                         if (
                             name == "run_web_smoke"
@@ -1016,11 +1049,24 @@ class AgentSession:
                             )
                             err_blob = json.dumps(result, ensure_ascii=False).lower()
                             if user_wants_smoke_driven_fixes(user_text) and "contrast" in err_blob:
+                                from core.smoke_guidance import smoke_midturn_guidance
+
                                 push_guidance(
                                     self.messages,
-                                    "run_web_smoke reported contrast issues for selectors it lists. "
-                                    "Fix computed color/background for the default (light) page state "
-                                    "in the relevant CSS, then run_web_smoke again.",
+                                    smoke_midturn_guidance(
+                                        user_text, contrast_in_report=True
+                                    ),
+                                )
+                                self.trim_messages(ui)
+                            elif not user_wants_smoke_driven_fixes(user_text):
+                                from core.smoke_guidance import smoke_midturn_guidance
+
+                                push_guidance(
+                                    self.messages,
+                                    smoke_midturn_guidance(
+                                        user_text, contrast_in_report=False
+                                    )
+                                    + "\nDo not start a broad QA fix loop — finish the user’s task.",
                                 )
                                 self.trim_messages(ui)
                         ui.tool_result(name, result)

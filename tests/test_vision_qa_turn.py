@@ -17,6 +17,12 @@ class VisionQaTurnTests(unittest.TestCase):
         self.assertTrue(user_read_only_intent("read the project"))
         self.assertFalse(user_vision_qa_intent("read the project"))
 
+    def test_screenshot_fix_is_not_vision_qa_only(self) -> None:
+        msg = "[screenshot x.png] the accordion body is still visible when collapsed fix it"
+        self.assertFalse(
+            user_vision_qa_intent(msg, vision_summary_in_message=True),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

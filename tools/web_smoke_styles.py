@@ -150,9 +150,14 @@ def format_contrast_issues(raw: list[dict[str, Any]], *, theme: str) -> list[str
         need = item.get("min", 3)
         fg = item.get("fg", "")
         bg = item.get("bg", "")
+        eff = " (effective bg behind text; transparent on the element is OK)" if sel in (
+            "h1",
+            "#theme-toggle",
+            ".card-text",
+        ) else ""
         out.append(
             f"Contrast ({theme}): {label} ({sel}) ratio {ratio}:1 < {need}:1 "
-            f"(fg {fg}, bg {bg}) — fix CSS variables or theme rules"
+            f"(fg {fg}, bg {bg}){eff} — adjust color on {sel}, not body background unless listed"
         )
     return out
 

@@ -496,10 +496,14 @@ def builtin_web_smoke_nudge_message(
     report: VerifyGateReport,
     *,
     workspace: Path | None = None,
+    user_text: str = "",
 ) -> str:
+    from core.smoke_guidance import smoke_fix_scope_guidance
+
     parts = [
+        smoke_fix_scope_guidance(user_text),
+        "",
         "Built-in browser smoke (mAgent Playwright) blocked finishing this turn.",
-        "Fix the page or styles; user projects do not need their own Playwright/npm install.",
         "HTML structure / layout failures: fix matching open/close tags only (surgical edit_file), "
         "do not rewrite the whole file.",
         "",
@@ -525,8 +529,8 @@ def builtin_web_smoke_nudge_message(
         parts.append(f"• Screenshot saved: {rel} — open in the workspace to compare.")
     parts.append("Run `/doctor` in mAgent to confirm Chromium is installed in the mAgent venv.")
     parts.append(
-        "If vision review failed: fix CSS/theme contrast; re-run /smoke. "
-        "If blocked because the model is not a VLM: switch LM Studio to a vision model "
-        "or set BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
+        "Re-run /smoke after fixing only the bullets above. "
+        "If blocked because the model is not a VLM: set MAGENT_VISION_MODEL_ID or "
+        "BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT=False in mAgent config."
     )
     return "\n".join(parts)

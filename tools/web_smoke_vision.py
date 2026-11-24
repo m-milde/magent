@@ -30,9 +30,13 @@ Judge only the image(s) you were given. One screenshot is enough — a missing d
 shot is NOT a failure (many pages have no theme toggle).
 
 Fail only for obvious problems such as:
-- unreadable contrast (dark text on dark background)
-- broken layout, clipped/invisible content
+- text is actually unreadable or invisible (not mere stylistic preference)
+- broken layout, clipped content, overlapping panels
 - theme toggle clearly did not apply (only if two screenshots are present)
+
+Do NOT fail for: normal transparent CSS on elements, subjective heading colors, or
+minor contrast that is still readable. Do not suggest rewriting body/html backgrounds
+unless text is illegible in the image.
 
 Reply with ONLY one JSON object, no markdown:
 {"pass": true, "issues": "short note"}
@@ -49,6 +53,31 @@ _MISSING_SHOT = re.compile(
 def vision_issue_is_advisory(reason: str) -> bool:
     """True when the VLM complained about process (missing shots) not a real visual bug."""
     return bool(_MISSING_SHOT.search(reason or ""))
+
+
+_STRONG_VISION_BUG = re.compile(
+    r"(?i)(unreadable|illegible|cannot read|can't read|invisible text|"
+    r"clipped|cut off|overflowing|broken layout|overlapping text|content hidden|"
+    r"not visible|obscured)"
+)
+
+_SUBJECTIVE_VISION = re.compile(
+    r"(?i)(transparent\s+background|heading\s+(color|text)|\bh1\b|"
+    r"styling|aesthetic|could be improved|might need|theme consistency|"
+    r"contrast\s+(is\s+)?(low|poor)(?!.*unreadable))"
+)
+
+
+def vision_failure_blocks_smoke(reason: str) -> bool:
+    """False → vision fail is logged advisory; do not fail smoke or chase fixes."""
+    if vision_issue_is_advisory(reason):
+        return False
+    text = reason or ""
+    if _STRONG_VISION_BUG.search(text):
+        return True
+    if _SUBJECTIVE_VISION.search(text):
+        return False
+    return True
 
 
 def smoke_screenshot_dir(workspace: Path) -> Path:
@@ -132,7 +161,7 @@ def review_smoke_screenshots(
     if ok is True:
         return {"passed": True, "skipped": False, "reason": note, "model_id": model_id}
     if ok is False:
-        if vision_issue_is_advisory(note):
+        if not vision_failure_blocks_smoke(note):
             return {
                 "passed": True,
                 "skipped": True,

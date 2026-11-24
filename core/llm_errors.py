@@ -19,4 +19,11 @@ def friendly_llm_error(err: str | None) -> str | None:
             "try /clear, read_file with start_line/end_line, a smaller quant, "
             "or set MAGENT_LLM_TIMEOUT_SEC higher."
         )
+    if "connection" in low:
+        return (
+            "Connection error talking to llama-server. "
+            "Often the GPU is busy (coder + vision loading), the server restarted, "
+            "or the prompt is too large after a vision summary — try /clear, wait a few "
+            "seconds, and send again; check /serverlog if it keeps failing."
+        )
     return err

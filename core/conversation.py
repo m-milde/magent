@@ -73,12 +73,27 @@ def augment_user_text_for_vision_qa(user_text: str) -> str:
         return user_text
     return user_text.rstrip() + VISION_QA_USER_SUFFIX
 
+
+VISION_FIX_USER_SUFFIX = """
+
+---
+[mAgent screenshot reference] A **[Vision summary of attached image(s)]** block describes what the screenshot shows.
+- Treat it as the bug report: find the related HTML/CSS/JS and **fix the project** with edit tools.
+- Do not only redescribe the image; implement what the user asked (visible in their message + the summary)."""
+
+
+def augment_user_text_for_vision_fix(user_text: str) -> str:
+    if VISION_FIX_USER_SUFFIX.strip() in user_text:
+        return user_text
+    return user_text.rstrip() + VISION_FIX_USER_SUFFIX
+
 WEB_PROJECT_RULES = """
 - End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
 - Do the user's stated task first — do not reopen unrelated areas (theme, contrast, other components) unless they named them this turn.
 - mAgent may run browser smoke at turn end after web file edits; you do not need to call run_web_smoke mid-turn unless the user asked for QA.
 - If smoke reports theme/contrast issues but the user did not ask for that work, finish their task and mention smoke — do not hijack the turn.
+- Smoke/contrast messages name specific selectors — fix only those; do not invent transparency, body background, or h1 problems not in the failure text.
 - When the user *does* ask for theme/dark mode: if JS adds a class to body, CSS must define that class with real overrides; one body.dark-mode block with explicit background/color tokens.
 """
 
@@ -134,7 +149,7 @@ Rules:
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
 - Prefer apply_patch (unified @@ hunks) or edit_file over write_file for small changes; backups are created automatically on writes.
-- apply_patch: each hunk needs @@ headers plus context lines (leading space), removals (-), additions (+). Copy context from read_file exactly; if apply_patch fails, use edit_file with a short unique old_string.
+- apply_patch: each hunk needs @@ headers plus context lines (leading space), removals (-), additions (+). mAgent fuzzy-matches (tabs, blank context wildcards, delete-line anchors) but `-` lines must still exist in the file; on failure use read_file then edit_file.
 - mAgent keeps old file copies under its own backups/ store — never edit or summarize paths like backups/<hash>/…; only the live workspace path (e.g. index.html at project root).
 - For HTML layout (cards, sections, page structure), you must edit index.html (or the user-named .html), not only css/js.
 - If the user names a specific .html file (e.g. about.html), you must edit that exact path when the task changes page content.

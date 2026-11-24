@@ -165,21 +165,31 @@ def is_pure_question(text: str) -> bool:
     return not (paths_in_message(text) or has_structural_markup_cue(text))
 
 
-def user_vision_qa_intent(user_text: str, *, vision_summary_in_message: bool = False) -> bool:
-    """Screenshot / attach describe — answer from vision text, not project_tree."""
+def user_vision_qa_intent(
+    user_text: str,
+    *,
+    vision_summary_in_message: bool = False,
+    workspace: Path | None = None,
+) -> bool:
+    """Screenshot describe-only — answer from vision text, not project_tree or edits."""
     if not user_text:
+        return False
+    if user_fix_intent(user_text):
+        return False
+    if _I18N_FIX.search(user_text) or _EN_EDIT_FALLBACK.search(user_text) or _I18N_EDIT.search(
+        user_text
+    ):
         return False
     if _IMAGE_QA.search(user_text):
         return True
     if _VISION_SUMMARY_MARKER in user_text and _I18N_READ.search(user_text):
         if _PROJECT_READ.search(user_text):
             return False
-        if re.search(r"(?iu)\b(image|screenshot|picture|attach)\b", user_text):
+        if re.search(r"(?iu)\b(image|screenshot|picture)\b", user_text) and not re.search(
+            r"(?iu)\b(fix|repair|broken|bug|wrong|issue)\b",
+            user_text,
+        ):
             return True
-    if vision_summary_in_message and (
-        _IMAGE_QA.search(user_text) or re.search(r"(?iu)\[screenshot", user_text)
-    ):
-        return True
     return False
 
 
@@ -187,7 +197,7 @@ def user_read_only_intent(user_text: str, workspace: Path | None = None) -> bool
     """Structural read/explain — works without English-only verbs."""
     if not user_text or user_fix_intent(user_text):
         return False
-    if user_vision_qa_intent(user_text):
+    if user_vision_qa_intent(user_text, workspace=workspace):
         return False
     if _I18N_EDIT.search(user_text) or has_structural_markup_cue(user_text):
         return False

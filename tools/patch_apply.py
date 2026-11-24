@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 @dataclass
 class _Hunk:
     old_start: int
@@ -23,8 +22,13 @@ class _Hunk:
 _HUNK_HDR = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
+def _normalize_line_for_match(line: str) -> str:
+    """Looser than strict diff — tabs and trailing spaces should not break LLM patches."""
+    return line.replace("\t", "    ").rstrip()
+
+
 def _line_equal(a: str, b: str) -> bool:
-    return a.rstrip() == b.rstrip()
+    return _normalize_line_for_match(a) == _normalize_line_for_match(b)
 
 
 def _normalize_patch(patch: str) -> str:
@@ -96,30 +100,86 @@ def _hunk_old_new_slices(hunk: _Hunk) -> tuple[list[str], list[str]]:
     return old_slice, new_slice
 
 
-def _slice_matches(lines: list[str], start: int, expected: list[str]) -> bool:
+def _slice_matches(lines: list[str], start: int, expected: list[str], *, fuzzy: bool) -> bool:
     if not expected:
         return 0 <= start <= len(lines)
-    if start < 0 or start + len(expected) > len(lines):
-        return False
-    for j, exp in enumerate(expected):
-        if not _line_equal(lines[start + j], exp):
+    pos = start
+    for exp in expected:
+        if pos > len(lines):
             return False
+        if fuzzy and not exp.strip():
+            if pos == len(lines):
+                return False
+            pos += 1
+            continue
+        if pos >= len(lines):
+            return False
+        if not _line_equal(lines[pos], exp):
+            return False
+        pos += 1
     return True
 
 
-def _find_hunk_start(lines: list[str], old_slice: list[str], hint_line_1based: int) -> int | None:
+def _find_candidates(
+    lines: list[str], old_slice: list[str], *, fuzzy: bool
+) -> list[int]:
     if not old_slice:
-        idx = hint_line_1based - 1
-        if 0 <= idx <= len(lines):
-            return idx
+        return list(range(len(lines) + 1))
+    limit = len(lines) - len(old_slice) + 1
+    if limit < 0:
+        return []
+    return [i for i in range(limit + 1) if _slice_matches(lines, i, old_slice, fuzzy=fuzzy)]
+
+
+def _remove_lines_from_hunk(hunk: _Hunk) -> list[str]:
+    out: list[str] = []
+    for raw in hunk.lines:
+        if raw.startswith("-"):
+            out.append(raw[1:] if len(raw) > 1 else "")
+    return out
+
+
+def _find_by_remove_block(lines: list[str], hunk: _Hunk, hint_line_1based: int) -> int | None:
+    """Last resort: locate deleted lines when context is wrong (local LLMs)."""
+    removes = _remove_lines_from_hunk(hunk)
+    if not removes:
         return None
+    n = len(removes)
+    hint = max(0, hint_line_1based - 1)
+    candidates: list[int] = []
+    for i in range(len(lines) - n + 1):
+        if all(_line_equal(lines[i + j], removes[j]) for j in range(n)):
+            candidates.append(i)
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    return min(candidates, key=lambda i: abs(i - hint))
+
+
+def _find_hunk_start(
+    lines: list[str], old_slice: list[str], hint_line_1based: int, *, hunk: _Hunk
+) -> tuple[int | None, str]:
+    """Returns (start_index, match_mode) or (None, '')."""
     hint = hint_line_1based - 1
-    if _slice_matches(lines, hint, old_slice):
-        return hint
-    for i in range(len(lines) - len(old_slice) + 1):
-        if _slice_matches(lines, i, old_slice):
-            return i
-    return None
+    for fuzzy in (False, True):
+        exact_at_hint: list[int] = []
+        if _slice_matches(lines, hint, old_slice, fuzzy=fuzzy):
+            exact_at_hint = [hint]
+        pool = exact_at_hint or _find_candidates(lines, old_slice, fuzzy=fuzzy)
+        if not pool:
+            continue
+        start = min(pool, key=lambda i: abs(i - hint))
+        mode = "fuzzy" if fuzzy else "exact"
+        if len(pool) > 1 and abs(start - hint) > 80:
+            continue
+        return start, mode
+    anchor = _find_by_remove_block(lines, hunk, hint_line_1based)
+    if anchor is not None:
+        old_slice, _ = _hunk_old_new_slices(hunk)
+        if anchor + len(old_slice) <= len(lines) + 3:
+            return anchor, "remove-anchor"
+    return None, ""
 
 
 def _mismatch_detail(
@@ -127,8 +187,12 @@ def _mismatch_detail(
 ) -> str:
     if not old_slice:
         return "empty context in hunk"
+    pos = start
     for j, expected in enumerate(old_slice):
-        idx = start + j
+        if not expected.strip():
+            pos += 1
+            continue
+        idx = pos
         if idx >= len(lines):
             return (
                 f"hunk context ends past EOF at file line {idx + 1}; "
@@ -141,6 +205,7 @@ def _mismatch_detail(
                 f"{expected[:120]!r} but file has {actual[:120]!r}. "
                 "Use read_file (line_numbers true) and match exact text, or use edit_file."
             )
+        pos += 1
     return "hunk did not match file content"
 
 
@@ -152,16 +217,21 @@ def _apply_hunks(
     for hunk in hunks:
         old_slice, new_slice = _hunk_old_new_slices(hunk)
         hint = hunk.old_start + offset
-        start = _find_hunk_start(out, old_slice, hint)
+        start, mode = _find_hunk_start(out, old_slice, hint, hunk=hunk)
         if start is None:
-            # Diagnose using declared line even if wrong
             diag_start = max(0, hunk.old_start - 1 + offset)
             detail = _mismatch_detail(out, diag_start, old_slice)
             return None, detail
-        del out[start : start + len(old_slice)]
+        if mode == "remove-anchor":
+            remove_len = len(_remove_lines_from_hunk(hunk))
+            del out[start : start + remove_len]
+            delta = len(new_slice) - remove_len
+        else:
+            del out[start : start + len(old_slice)]
+            delta = len(new_slice) - len(old_slice)
         for j, inserted in enumerate(new_slice):
             out.insert(start + j, inserted)
-        offset += len(new_slice) - len(old_slice)
+        offset += delta
     return out, None
 
 
@@ -169,6 +239,7 @@ def apply_unified_patch_to_text(original: str, patch: str) -> tuple[str | None, 
     """
     Returns (new_text, error). Supports one-file unified diff hunks (@@ headers).
     Locates hunks by context lines when @@ line numbers are wrong (common with local LLMs).
+    Uses relaxed whitespace matching and treats blank context lines as wildcards on retry.
     """
     patch = _normalize_patch(patch).strip()
     if not patch:
