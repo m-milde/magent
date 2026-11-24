@@ -36,6 +36,12 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 | **llama-server auto-start** | `core/llama_server.py` — `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL`; one terminal, Qwen Coder tool calls — see [LLAMA_SERVER.md](LLAMA_SERVER.md) |
 | **i18n gate intents** | `core/intent_signals.py` — paths, HTML/DOM snippets, multilingual edit/page/fix cues |
 | **Theme CSS diagnostics** | Duplicate `body.dark-mode`, inverted CSS vars; smoke error + retry nudge with `read_file` plan |
+| **Vision bridge** | VLM describes `/attach` for text-only coders — `core/vision_bridge.py`, `MAGENT_VISION_*` |
+| **Dual llama auto-start** | Coder :8080 + VLM :8081 — `MAGENT_VISION_LLAMA_MODEL`, `core/llama_server.ensure_all_running` |
+| **Vision turn modes** | Image Q&A vs screenshot bug-fix (edit tools) — `intent_signals.user_vision_qa_intent` |
+| **apply_patch fuzzy** | Blank context wildcard, remove-line anchor, relaxed whitespace — `tools/patch_apply.py` |
+| **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
+| **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |
 
 ## Next (planned)
 
@@ -43,7 +49,7 @@ Positioning: **local LM Studio agent that proves disk changes** — not a Cursor
 
 | Tier | Focus |
 |------|--------|
-| **0** | Classic UI crash, vision-required default, pytest CI, resume/read-only |
+| **0** | Classic UI crash, pytest CI, resume/read-only (vision-required default: off) |
 | **1** | Syntax false positives, 8k context sizing, think-strip, git_commit safety |
 | **2** | Complete |
 | **3** | Complete (incl. `intent_signals` i18n gates); optional: persist `/undo` across resume |

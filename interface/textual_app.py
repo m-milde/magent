@@ -555,7 +555,7 @@ class MAgentApp(App[None]):
                         highlight=False,
                         markup=True,
                         wrap=True,
-                        auto_scroll=True,
+                        auto_scroll=False,
                     )
                 with Horizontal(id="prompt-wrap"):
                     yield PromptTextArea(

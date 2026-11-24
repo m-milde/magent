@@ -39,11 +39,11 @@ After syntax + web coherence gates, if any touched file is `.html` / `.css` / `.
 4. Fails on HTTP error, JS `pageerror`, broken theme toggle (if `#theme-toggle` exists).
 5. **Contrast audit** (`BUILTIN_WEB_SMOKE_CONTRAST`): `body`, `h1`, `#theme-toggle`, `.card`, `.card-text`, buttons — WCAG-style ratio in **light** and **dark** (after toggle).
 6. Saves PNG screenshots under **`.local-agent/smoke-captures/`** (`smoke-light.png`, `smoke-dark.png` after toggle).
-7. **Vision review**: `BUILTIN_WEB_SMOKE_VISION_REVIEW` + `BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT` after HTML/CSS edits. With `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT` (default **on**), a text-only model **blocks** the turn — load a VLM or disable that flag. Global non-VLM skip is still `BUILTIN_WEB_SMOKE_VISION_SKIP_NON_VLM`.
+7. **Vision review** (optional): when `BUILTIN_WEB_SMOKE_VISION_ON_WEB_EDIT` is on and a VLM is configured (`MAGENT_VISION_LLAMA_MODEL` / dual llama on **:8081**, or `MAGENT_VISION_LM_HOST` + LM Studio). `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT` defaults **off** (`MAGENT_SMOKE_VISION_REQUIRED=0`). Subjective VLM notes can be **advisory**; smoke fix nudges only list concrete failures — see `core/smoke_guidance.py`.
 
 No `package.json` or `node_modules` in the user project.
 
-**Note:** A text-only coder model (e.g. Qwen 3.5 9B) still runs smoke + contrast + saves screenshots but **skips** vision review (mAgent does not trust LM Studio “multimodal” tags for non–`-vl` Qwen ids). Load a real VLM for screenshot QA, or set `BUILTIN_WEB_SMOKE_VISION_REVIEW = False`.
+**Text-only coder (Qwen Coder on llama):** contrast + PNGs still run; vision review uses the **vision bridge** when `MAGENT_VISION_LLAMA_MODEL` is set. Turn off auto vision on edit with `/settings smoke_vision_on_edit off`.
 
 ## Optional `verify.yaml`
 

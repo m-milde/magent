@@ -959,6 +959,7 @@
         <a href="#llama-coder">Qwen Coder + llama-server</a>
         <a href="#llama-setup" class="toc-indent">One-time setup</a>
         <a href="#llama-daily" class="toc-indent">Every day</a>
+        <a href="#llama-vision" class="toc-indent">Coder + screenshots (VLM)</a>
         <a href="#llama-help" class="toc-indent">If something goes wrong</a>
       </div>
 
@@ -1143,12 +1144,24 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
     <ol>
       <li>Open <b>one</b> PowerShell window in your project folder.</li>
       <li>Type <code>magent</code> (or <code>C:\tools\magent\run.bat -w "C:\projects\my-site"</code>).</li>
-      <li>Wait a few seconds for <i>Starting llama-server … Loading the model … Model ready.</i></li>
-      <li>The sidebar says <b>Connection: llama-server online</b> and the model name contains <b>qwen3-coder</b>.</li>
+      <li>Wait a few seconds for <i>Starting llama-server … Model ready.</i> With <a href="#llama-vision">vision</a> env set, also <i>Vision model ready.</i></li>
+      <li>The sidebar says <b>Connection: llama-server online</b> and the model name contains <b>qwen3-coder</b>. <code>/status</code> shows the vision bridge when VLM is configured.</li>
       <li>While the model works, the status bar shows <b>Reading prompt 45%</b> (it is reading your task), then <b>tokens out · tok/s</b> (it is writing). When it finishes, a line shows the exact speeds. Type <code>/serverlog</code> to see the server's own log, even while it is busy.</li>
       <li>Quit with <b>Ctrl+Shift+Q</b> or <code>/exit</code>. The model stops too and memory is free again. Closing the window with <b>X</b> also stops it.</li>
     </ol>
     <p>No LM Studio, no second window.</p>
+  </section>
+
+  <section class="card" id="llama-vision">
+    <h2 class="card-title">Coder + screenshots (second model on :8081)</h2>
+    <p>Qwen <b>Coder</b> is text-only. For <code>/attach</code> and clipboard screenshots, add a small <b>VLM</b> — mAgent starts a <b>second</b> <code>llama-server</code> on port <b>8081</b> (coder stays on <b>8080</b>).</p>
+    <ol>
+      <li>Download <b>Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf</b> and <b>mmproj-model-f16.gguf</b> into one folder (e.g. <code>E:\models\</code>) — Hugging Face <code>lmstudio-community/Qwen2.5-VL-3B-Instruct-GGUF</code> or LM Studio Discover.</li>
+      <li><code>setx MAGENT_VISION_LLAMA_MODEL "E:\models\Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"</code> — mmproj in the same folder is picked up automatically.</li>
+      <li>Optional on 4&nbsp;GB GPU: <code>setx MAGENT_VISION_LLAMA_ARGS "--jinja -c 4096 -ngl 10"</code></li>
+      <li>New terminal → <code>magent</code> from your <b>project folder</b>. Expect <i>Vision model ready.</i> Check <code>/status</code> for the vision bridge.</li>
+    </ol>
+    <p><b>Attach:</b> “describe the image” → text answer from the VLM; “fix …” + screenshot → vision summary + file edits. Full reference: <code>docs/LLAMA_SERVER.md</code> (Coder + vision).</p>
   </section>
 
   <section class="card" id="llama-help">
@@ -1159,7 +1172,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
       <tr><td><code>Model file not found</code></td><td>Wrong model path, or the model was deleted in LM Studio. Redo Step 3 and 4.</td></tr>
       <tr><td><code>llama-server stopped while loading</code></td><td>mAgent shows the last log lines. "out of memory" = the model does not fit. Close other programs or lower <code>-c</code> (below).</td></tr>
       <tr><td>Still uses the old LM Studio model</td><td>You did not open a <b>new</b> window after Step 4.</td></tr>
-      <tr><td>Want the full server log</td><td><code>.local-agent\llama-server.log</code> inside the mAgent folder</td></tr>
+      <tr><td>Want the full server log</td><td>Coder: <code>/serverlog</code> · VLM: <code>/serverlog vision</code> (logs under mAgent <code>.local-agent\</code>)</td></tr>
     </table></div>
 
     <h3>Make it faster or use less memory</h3>
@@ -1183,7 +1196,7 @@ setx MAGENT_LLAMA_MODEL "C:\Users\YOUR-NAME\.lmstudio\models\unsloth\Qwen3-Coder
   <div class="card">
     <ol>
       <li>Start <b>LM Studio</b> → enable local server. (Using the <a href="#llama-coder">Qwen Coder + llama-server</a> setup? Skip this — mAgent starts the model itself.)</li>
-      <li>Open PowerShell → <code>cd "your-clone/magent"</code> → <code>.\run.bat -w "your project"</code></li>
+      <li>Open PowerShell in your <b>project</b> folder → <code>magent</code> (after <code>install-cli.bat</code>) or <code>.\run.bat -w "your project"</code> from the mAgent clone.</li>
       <li>Describe tasks in natural language or use slash commands (see below).</li>
       <li>Use <code>/permissions</code> to cycle modes before asking for shell commands.</li>
       <li><code>Ctrl+Q</code> quit (Textual UI) · session auto-saves under <code>sessions\</code>.</li>
@@ -1199,7 +1212,7 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><b>Textual (default)</b></td><td><code>python main.py</code> or <code>run.bat</code></td><td>Full-screen: sidebar status, scrollable log, modals</td></tr>
       <tr><td><b>Classic Rich</b></td><td><code>python main.py --classic</code></td><td>Inline panels + <code>❯</code> prompt (like early builds)</td></tr>
     </table></div>
-    <p><b>Textual keys:</b> <code>F1</code> help · <code>Ctrl+L</code> clear log · <code>Ctrl+Q</code> quit</p>
+    <p><b>Textual keys:</b> <code>F1</code> help · <code>Ctrl+L</code> clear log · <code>Ctrl+Shift+V</code> or <code>F2</code> attach clipboard screenshot (needs VLM) · <code>Ctrl+Shift+Q</code> quit · scroll the log: <b>End</b> resumes live tail-follow</p>
     <p><b>Flags:</b> <code>--no-analyze</code> skip startup scan · <code>--analyze</code> force memory rebuild · <code>--read-only</code> inspect only</p>
   </div>
 
@@ -1215,7 +1228,10 @@ python main.py --resume abc123def456</pre></div>
       <tr><td><code>/memory</code></td><td>Global + project memory preview</td></tr>
       <tr><td><code>/sessions</code> · <code>/resume id</code> · <code>/new</code></td><td>Session management</td></tr>
       <tr><td><code>/history</code> · <code>/diff</code> · <code>/rollback</code></td><td>Backups</td></tr>
+      <tr><td><code>/attach</code></td><td>Clipboard image (Windows) — describe vs fix; see <a href="#llama-vision">Coder + VLM</a></td></tr>
+      <tr><td><code>/settings</code></td><td>Trust gates, browser smoke, <code>smoke_vision_on_edit</code>, contrast, …</td></tr>
       <tr><td><code>/doctor</code> · <code>/smoke</code></td><td>LM Studio, model hints, <b>tool API smoke</b>, Playwright, toolchain</td></tr>
+      <tr><td><code>/serverlog</code> · <code>/serverlog vision</code></td><td>Coder or VLM llama-server log (when auto-started)</td></tr>
       <tr><td><code>/clear</code> · <code>/status</code> · <code>/exit</code></td><td>Chat / info / quit</td></tr>
     </table></div>
   </div>

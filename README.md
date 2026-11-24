@@ -19,7 +19,9 @@ Fully local coding agent: **LM Studio → tools → your project files**. No clo
 2. Python 3.11+
 3. A chat model with **tool / function calling** (Qwen Coder, Gemma with tools, etc.)
 
-**Qwen Coder without LM Studio:** mAgent can start a llama.cpp `llama-server` itself (one terminal, better tool calling for Qwen Coder models) — see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md).
+**Qwen Coder without LM Studio:** mAgent can start **llama-server** for the coding model (one terminal, reliable tool calling) — see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md).
+
+**Screenshots with a text-only coder:** set **`MAGENT_VISION_LLAMA_MODEL`** (e.g. Qwen2.5-VL-3B + `mmproj`) and mAgent starts a **second** llama-server on **:8081**, describes images as text for the coder on **:8080**. Same `magent` launch from your **project folder** (not only from the install dir).
 
 **Setup guide (HTML):** open [`SETUP_GUIDE.html`](SETUP_GUIDE.html) in a browser, or `OPEN_SETUP_GUIDE.bat` on Windows.
 
@@ -72,9 +74,9 @@ magent -w "C:\path\to\project"
 
 ## Features
 
-- **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all), `Ctrl+Shift+Q` quit
+- **Textual UI** — sidebar, status bar + chat log (`Ctrl+Shift+A` copy all, drag-select + `Ctrl+C`); log **does not yank scroll** when you read older lines — scroll to bottom or **End** to follow live output; `Ctrl+Shift+Q` quit
 - **PLAN / ASK / ACT** — `/plan` outline without tools; `/ask` read-only exploration; `/act` edit and run full tools
-- **Screenshots** — `/attach clipboard` or `Ctrl+Shift+V` (Windows; needs a VLM in LM Studio)
+- **Screenshots / vision bridge** — `Ctrl+Shift+V`, **F2**, or `/attach` (Windows clipboard). Text-only coders use a **VLM sidecar** (auto llama on :8081 or LM Studio); **describe image** vs **fix bug from screenshot** are detected separately (fix turns keep edit tools)
 - **Model control** — `/model`, `/model sync` aligns agent with LM Studio loads
 - **Package install prompts** — explicit Allow/Deny before `pip` / `npm` / etc.
 - **Project memory** — scans manifests/README into `<workspace>/.local-agent/project_memory/`
@@ -82,7 +84,8 @@ magent -w "C:\path\to\project"
 - **`/settings`** — list/toggle trust gates and smoke options (saved in `.local-agent/ui_settings.json`; no sidebar clutter)
 - **Syntax gate (Phase A)** + **validators (Phase B)** — universal lint, py/js/css/html, React TS via `tsc`/esbuild; `/status` shows toolchain. See [docs/TRUST_AND_VERIFICATION.md](docs/TRUST_AND_VERIFICATION.md) for Phases C–E.
 - **Edit diffs** — after `write_file` / `edit_file` / `apply_patch`, colored unified diff in chat (`path +N -M`); `/diff path` anytime
-- **`apply_patch`** — unified-diff hunks for surgical multi-line edits; **`outline_file`** for quick HTML/CSS/JS structure; project rules from `.local-agent/rules.md` or `AGENTS.md`
+- **`apply_patch`** — unified-diff hunks with **fuzzy locate** (wrong `@@` lines, blank context, tab/space); gate nudges to `read_file` + `edit_file` when context fails; **`outline_file`** for quick HTML/CSS/JS structure; project rules from `.local-agent/rules.md` or `AGENTS.md`
+- **Browser smoke** — optional Playwright QA; scoped fix rules so the agent does not invent contrast/transparency bugs; subjective VLM smoke notes are **advisory** — use `/settings` (`smoke_vision_on_edit`, `smoke_contrast`, …)
 - **ESLint in syntax gate** — when the repo has eslint config, touched `.js`/`.ts` files are linted at gate time (`MAGENT_ESLINT_GATE=0` to disable)
 - **Edit preview** — optional `MAGENT_EDIT_PREVIEW=1`: unified diff + Apply/Reject before each write/edit/patch
 - **Trust gates** — blocks “done” when syntax still fails, when the model claims a fix without a tool write, or when named files are still invalid on disk (`core/turn_integrity.py`)
@@ -136,7 +139,7 @@ Tasks live in [`.vscode/tasks.json`](.vscode/tasks.json). LM Studio must be runn
 | `CONTEXT_LIMIT_TOKENS` | `None` | Optional fixed token cap (overrides LM Studio sizing) |
 | `SYSTEM_PROMPT_WEB_RULES` | `True` | Extra HTML/smoke rules only if workspace has `index.html` |
 
-**Environment (optional):** `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL` (auto-start llama-server, see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md)), `MAGENT_LLAMA_ARGS`, `MAGENT_LM_STUDIO_HOST`, `MAGENT_LM_STUDIO_API_KEY`, `MAGENT_CONTEXT_LIMIT_CHARS`, `MAGENT_CONTEXT_LIMIT_TOKENS`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
+**Environment (optional):** `MAGENT_LLAMA_SERVER` + `MAGENT_LLAMA_MODEL` (coder llama-server, see [docs/LLAMA_SERVER.md](docs/LLAMA_SERVER.md)), `MAGENT_VISION_LLAMA_MODEL` (+ optional `MAGENT_VISION_MMPROJ`, `MAGENT_VISION_LLAMA_ARGS`), `MAGENT_LLAMA_ARGS`, `MAGENT_LM_STUDIO_HOST`, `MAGENT_MAX_AGENT_ITERATIONS`, `MAGENT_POWER_PROFILE`, `MAGENT_CONTEXT_LIMIT_*`, `MAGENT_SHELL_CONFIRM_EVERY=0` to disable per-command shell confirm.
 
 **Tools:** `read_file` accepts `start_line`, `end_line`, `line_numbers` for large files.
 
@@ -176,6 +179,7 @@ memory/                   # Sessions + project memory
 docs/TRUST_AND_VERIFICATION.md  # Trust roadmap (Phases A–E)
 docs/ROADMAP.md                 # Feature tiers + what's done / next
 docs/RELIABLE_STATIC_WEB.md     # Static HTML/CSS/JS on small GPU + LM Studio
+docs/LLAMA_SERVER.md            # llama-server + optional dual VLM on :8081
 ```
 
 ## License

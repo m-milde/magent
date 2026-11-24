@@ -43,13 +43,19 @@ This is a second way to run mAgent. Instead of LM Studio, mAgent starts the mode
 
    It should list `CUDA0` (or `Vulkan0`) with your card's name. `(none)` means you have the CPU-only files — download the CUDA zips again.
 
-### Step 2 — Download the model in LM Studio
+### Step 2 — Download the coder model
+
+**Option A — LM Studio (easiest download UI)**
 
 1. Open LM Studio and search for **Qwen3-Coder-30B-A3B-Instruct-GGUF**.
 2. Pick the one from **unsloth** and download the **Q4_K_S** (or **Q4_K_M**) version.
-3. When the download is finished, **close LM Studio**. It would otherwise use memory the model needs.
+3. When the download is finished, **close LM Studio** so it does not hold GPU/RAM.
 
-> Do not delete the model in LM Studio later — mAgent reads the same file.
+**Option B — Hugging Face (browser or CLI)**
+
+Download the coder `.gguf` into any folder (e.g. `E:\models\`).
+
+> mAgent only needs the **path** to the `.gguf` — LM Studio does not need to stay running.
 
 ### Step 3 — Find where the model file is
 
@@ -88,11 +94,13 @@ Then **close every PowerShell window** and open a new one. Windows only gives ne
 
    ```
    [mAgent] Starting llama-server with Qwen3-Coder-30B-A3B-Instruct-Q4_K_S.gguf …
-   [mAgent] Loading the model (first start can take a minute) …
-   [mAgent] Model ready.
+   [mAgent] Starting vision llama-server with Qwen2.5-VL-… on port 8081 …   ← only if MAGENT_VISION_LLAMA_MODEL is set
+   [mAgent] Loading model(s) …
+   [mAgent] Coder model ready.
+   [mAgent] Vision model ready.
    ```
 
-4. mAgent opens. The sidebar says **Connection: llama-server online** and the model name contains **qwen3-coder**.
+4. mAgent opens. The sidebar says **Connection: llama-server online** and the model name contains **qwen3-coder**. With vision env set, **`/status`** shows the vision bridge on **:8081**.
 5. Work as usual. While the model works, the status bar shows what it is doing:
    - **Reading prompt 45% (3.1k/6.9k tok)** — the model is reading your task and the project context (like "Processing prompt" in LM Studio).
    - **~120 out · 9.5 tok/s** — the model is writing its answer.
@@ -165,7 +173,16 @@ If llama-server is slow, OOMs, or the GPU sits at 100% with tiny free VRAM, step
 
 ## Coder + vision (two llama-servers, one terminal)
 
-Qwen Coder cannot see `/attach` screenshots. When you set **`MAGENT_VISION_LLAMA_MODEL`**, mAgent starts a **second** `llama-server` on port **8081** (coder stays on **8080**). Both load in parallel when you type `magent`.
+Qwen Coder cannot see pixels. mAgent uses a **vision bridge**: a VLM describes the image once; the coder gets **text** (layout, labels, bugs). You keep the **30B coder** for tools; a **small VLM** (e.g. Qwen2.5-VL-3B) handles screenshots.
+
+When you set **`MAGENT_VISION_LLAMA_MODEL`**, mAgent starts a **second** `llama-server` on port **8081** (coder stays on **8080**). Both load when you type `magent` from your **project folder**.
+
+### Download the VLM (llama.cpp, not LM Studio required)
+
+1. From [lmstudio-community/Qwen2.5-VL-3B-Instruct-GGUF](https://huggingface.co/lmstudio-community/Qwen2.5-VL-3B-Instruct-GGUF) (or LM Studio Discover) download:
+   - `Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf`
+   - `mmproj-model-f16.gguf` (required — same folder)
+2. Point mAgent at the main `.gguf` (mmproj auto-detected beside it).
 
 **One-time env** (paths are examples — use yours):
 
@@ -194,9 +211,16 @@ Open a **new** terminal, then run `magent`. You should see:
 [mAgent] Vision model ready.
 ```
 
-After `/attach`, you should see **Describing image(s)…** then a text summary for the coder. **`/serverlog vision`** shows the VLM server log.
+After `/attach`:
 
-Web smoke visual QA uses the same vision server when the coder is text-only.
+| Your prompt | Behavior |
+|-------------|----------|
+| “describe the image” | Image Q&A — text answer from vision summary, **no** `project_tree` |
+| “fix …” + screenshot | Vision summary + **edit tools** to change the repo |
+
+**`/serverlog vision`** — VLM server log. Env is re-read at startup (including Windows `setx` via registry).
+
+Web smoke optional VLM QA uses the same vision server. Smoke fix nudges are **scoped** (only listed failures; no invented “transparent h1” fixes). Tune with **`/settings`** (`smoke_vision_on_edit`, `smoke_contrast`, …).
 
 You can still point vision at **LM Studio** instead (no second llama): set `MAGENT_VISION_LM_HOST` and `MAGENT_VISION_MODEL_ID`, and **do not** set `MAGENT_VISION_LLAMA_MODEL`.
 

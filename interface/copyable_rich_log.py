@@ -29,6 +29,7 @@ class CopyableRichLog(RichLog):
     BINDINGS = [
         Binding("ctrl+c,ctrl+insert", "copy_log_selection", "Copy selection", show=False),
         Binding("ctrl+a", "select_all_log", "Select all log", show=False),
+        Binding("end,ctrl+end", "scroll_to_tail", "Follow latest", show=False),
     ]
 
     DEFAULT_CSS = """
@@ -40,8 +41,23 @@ class CopyableRichLog(RichLog):
     """
 
     def __init__(self, *args, **kwargs) -> None:
+        kwargs.setdefault("auto_scroll", False)
         super().__init__(*args, **kwargs)
         self._plain_lines: list[str] = []
+        self._follow_tail = True
+
+    def _wants_tail_follow(self) -> bool:
+        """True when the user is at (or near) the bottom — only then auto-scroll on new lines."""
+        if not self.size.height:
+            return True
+        return self.scroll_offset.y >= max(0, self.max_scroll_y - 1)
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        self._follow_tail = self._wants_tail_follow()
+
+    def watch_size(self, old_size, new_size) -> None:  # type: ignore[no-untyped-def]
+        if self._follow_tail:
+            self.call_after_refresh(self.scroll_end, animate=False)
 
     @property
     def allow_select(self) -> bool:
@@ -51,9 +67,18 @@ class CopyableRichLog(RichLog):
         self._plain_lines = [strip.text for strip in self.lines]
 
     def write(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if kwargs.get("scroll_end") is None:
+            kwargs["scroll_end"] = self._follow_tail
         result = super().write(*args, **kwargs)
         self._rebuild_plain_lines()
+        if self._follow_tail:
+            self._follow_tail = self._wants_tail_follow()
         return result
+
+    def scroll_to_tail(self) -> None:
+        """Jump to latest output and resume tail-follow (e.g. End key)."""
+        self._follow_tail = True
+        self.scroll_end(animate=False)
 
     def clear(self):  # type: ignore[no-untyped-def]
         result = super().clear()
@@ -128,3 +153,6 @@ class CopyableRichLog(RichLog):
 
     def action_select_all_log(self) -> None:
         self.screen.select_container(self)
+
+    def action_scroll_to_tail(self) -> None:
+        self.scroll_to_tail()

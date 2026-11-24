@@ -27,16 +27,18 @@ After a successful turn you should see:
 
 **Avoid** on 4 GB: Gemma/Qwen 26B+, 35B MoE, large Llama stacks — slow, OOM, or weak tool calling.
 
-### Vision (screenshot QA)
+### Vision — `/attach` + smoke (4 GB)
 
-| Goal | Config |
+| Goal | Setup |
 |------|--------|
-| **Coder only, no VLM** (recommended on 4 GB) | `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = False` |
-| **Require VLM after HTML/CSS edits** | Load **Qwen2.5-VL-3B-Instruct (Q4)** (or similar small VLM), set `BUILTIN_WEB_SMOKE_VISION_REQUIRED_ON_WEB_EDIT = True` |
+| **Coder only, no attach** | Llama or LM Studio text model only; no `MAGENT_VISION_LLAMA_MODEL` |
+| **Screenshots + Qwen Coder (llama)** | `MAGENT_VISION_LLAMA_MODEL` + `mmproj` — second llama on **:8081** — [LLAMA_SERVER.md](LLAMA_SERVER.md) |
+| **Screenshots + LM Studio coder** | VLM in LM Studio on `:1234`; `MAGENT_VISION_LM_HOST` + `MAGENT_VISION_MODEL_ID` |
+| **Smoke VLM after HTML edits** | `/settings smoke_vision_on_edit on` — off by default on small GPUs |
 
-Text models (e.g. Qwen 3.5 9B, Gemma text) still get **HTML lint**, **DOM layout orphan** checks, and **contrast** smoke without vision.
+Text coders still get **HTML lint**, **DOM layout orphan** checks, and optional **contrast** smoke without a VLM. Contrast failures name a **selector** — the agent should not rewrite `body` unless the failure says so.
 
-Check model in LM Studio: `/model`, `/model sync`, `/doctor`. If smoke says *“does not support vision”*, either switch to a VLM or turn off vision-required.
+**Attach:** “describe image” = text-only Q&A; “fix bug” + screenshot = vision summary + edits. **`/status`** shows vision bridge when configured.
 
 ---
 
