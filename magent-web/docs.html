@@ -56,7 +56,7 @@
           <li>Clone <a href="https://github.com/mmilde-tech/magent">github.com/mmilde-tech/magent</a> into a path without spaces, e.g. <code>C:\tools\magent-kit\magent</code>.</li>
           <li>From that folder: <code>.\kit\setup-kit.ps1</code> then <code>.\kit\bootstrap-llama.ps1</code>.</li>
           <li>Drop a Qwen Coder GGUF into <code>models\coder\</code>. Optional: Qwen2.5-VL + <code>mmproj</code> into <code>models\vision\</code>.</li>
-          <li>From any project: <code>Launch-Magent.cmd</code>.</li>
+          <li>Once from <code>magent\</code>: <code>.\install-cli.bat</code> — then from any project folder, only <code>magent</code>.</li>
         </ol>
         <pre class="code"><button class="btn btn-ghost btn-tiny copy" type="button" data-copy="git clone https://github.com/mmilde-tech/magent.git&#10;cd magent&#10;.\kit\setup-kit.ps1&#10;.\kit\bootstrap-llama.ps1">copy</button>git clone https://github.com/mmilde-tech/magent.git
 cd magent
@@ -69,7 +69,7 @@ cd magent
         <h2>Daily command</h2>
         <pre class="code"><button class="btn btn-ghost btn-tiny copy" type="button" data-copy="cd C:\projects\my-site&#10;magent">copy</button>cd C:\projects\my-site
 magent</pre>
-        <p>Or <code>magent -w "C:\path\to\project"</code>. <code>--classic</code> for the inline UI. <code>--resume ID</code> to restore a session.</p>
+        <p>Stay in the project directory — that path is the workspace. Optional: <code>magent -w "C:\path\to\project"</code> from elsewhere. <code>--classic</code> for the inline UI. <code>--resume ID</code> to restore a session.</p>
       </section>
 
       <section class="doc-block">

@@ -8,8 +8,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "if ($p.Split(';') -contains $dir) { Write-Host 'PATH already contains mAgent.' }" ^
   "else { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';' + $dir), 'User'); Write-Host 'Added to user PATH:' $dir }"
 echo.
-echo Close this terminal and open a new one, then run:
-echo   magent -w "C:\path\to\your\project"
+echo Close this terminal and open a new one in your project folder, then run:
+echo   magent
 echo.
 echo Optional: pip editable install ^(magent.exe in .venv^):  .venv\Scripts\pip install -e .
 pause

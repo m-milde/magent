@@ -344,16 +344,59 @@ def turn_minimal_edit_suffix(user_text: str, workspace: Path | None = None) -> s
     )
 
 
+_CHART_WIDGET_CUE = re.compile(
+    r"(?iu)\b("
+    r"chart|canvas|graph|plot|losschart|barchart|linechart|"
+    r"empty\s+(chart|canvas|graph|div)|#[\w-]*chart[\w-]*"
+    r")\b"
+)
+
+
+def _named_dom_targets(user_text: str) -> list[str]:
+    """Hash-ids and obvious element names the user named this turn."""
+    if not user_text:
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in re.finditer(r"#[\w-]{2,}", user_text):
+        tok = m.group(0)
+        if tok.lower() not in seen:
+            seen.add(tok.lower())
+            out.append(tok)
+    return out
+
+
 def turn_scope_user_suffix(user_text: str, workspace: Path | None = None) -> str:
     if user_minimal_edit_scope(user_text, workspace):
         return turn_minimal_edit_suffix(user_text, workspace)
     if not user_scoped_edit_turn(user_text, workspace):
         return ""
+    part = user_message_part(user_text)
+    dom_bits: list[str] = []
+    ids = _named_dom_targets(part)
+    if ids:
+        dom_bits.append(
+            "Named DOM targets this turn: "
+            + ", ".join(ids)
+            + ". Only change JS/CSS/HTML that wires those targets."
+        )
+    if _CHART_WIDGET_CUE.search(part):
+        dom_bits.append(
+            "Chart/canvas task: fix init, data binding, and container markup for the "
+            "named chart(s) — not page-wide h1/body/contrast polish."
+        )
+    focus = " ".join(dom_bits)
+    if focus:
+        focus = focus + " "
     return (
         "\n\n---\n"
         "[mAgent task scope] Do only what the user's current message asks — not older "
-        "sessions or project memory. Do not expand into unrelated areas (global theme, "
-        "dark mode, contrast, other components) unless they named them this turn. "
+        "sessions or project memory. "
+        f"{focus}"
+        "Ignore web smoke, contrast ratios, h1 heading color, theme, and similar QA "
+        "from earlier chat turns or old tool output unless the user asked for browser QA "
+        "or contrast in this message. "
+        "Do not expand into unrelated areas (global theme, dark mode, other components). "
         "Do not call run_web_smoke mid-turn unless they asked for browser/QA/smoke."
     )
 

@@ -1,6 +1,6 @@
 # mAgent Kit (portable install)
 
-**Goal:** one folder on disk, no `setx`, movable USB paths. Drop GGUF files in known places, run **`Launch-Magent.cmd`** from any project directory.
+**Goal:** one folder on disk, no `setx`, movable USB paths. Drop GGUF files in known places, run **`magent`** from any project directory (after one-time `install-cli.bat`).
 
 ## Layout
 
@@ -46,16 +46,20 @@ C:\tools\magent-kit\          ← kit root (no spaces recommended)
 
 5. **Models** — copy GGUF files into `models\coder\` and `models\vision\` (LM Studio or Hugging Face downloads). You can also set full file paths in `magent-kit.json` instead of folders.
 
-6. First **`Launch-Magent.cmd`** from a project folder creates `.venv`, installs deps, and starts both llama servers when vision files are present.
+6. From `magent\`, run **`.\install-cli.bat`** once (adds `magent` to your user PATH). Open a **new** terminal.
+
+7. First **`magent`** from a project folder creates `.venv`, installs deps, and starts both llama servers when vision files are present.
 
 ## Daily use
 
 ```bat
 cd C:\projects\my-site
-C:\tools\magent-kit\Launch-Magent.cmd
+magent
 ```
 
-Or run `magent` after `install-cli.bat` from `magent\` — `run.bat` sets `MAGENT_KIT_ROOT` when `magent-kit.json` sits in the parent folder.
+`magent.cmd` remembers the folder you launched from; `run.bat` picks up **`MAGENT_KIT_ROOT`** when `magent-kit.json` sits in the parent folder.
+
+**Note:** `Launch-Magent.cmd` in the kit root is the same launcher for scripts or before PATH is set — you do not need it for daily work once `magent` works everywhere.
 
 ## `magent-kit.json`
 

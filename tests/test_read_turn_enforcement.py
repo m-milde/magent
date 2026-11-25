@@ -69,6 +69,14 @@ class ReadTurnEnforcementTests(unittest.TestCase):
         self.assertTrue(user_wants_smoke_driven_fixes("fix theme toggle contrast"))
         self.assertTrue(user_wants_smoke_driven_fixes("improve accessibility contrast on buttons"))
 
+    def test_losschart_suffix_names_targets(self) -> None:
+        msg = "fix the two empty #lossChart"
+        self.assertTrue(user_scoped_edit_turn(msg))
+        suffix = turn_scope_user_suffix(msg)
+        self.assertIn("#lossChart", suffix)
+        self.assertIn("contrast", suffix.lower())
+        self.assertIn("chart", suffix.lower())
+
     def test_smoke_available_when_explicit_qa(self) -> None:
         names = {
             s["function"]["name"]

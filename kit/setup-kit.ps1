@@ -1,4 +1,4 @@
-# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+﻿# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
 # Creates portable mAgent Kit layout beside or under your magent clone.
 param(
     [string]$KitRoot = ""
@@ -39,7 +39,10 @@ Write-Host "  runtime\llama\   <- run kit\bootstrap-llama.ps1"
 Write-Host "  models\coder\    <- drop Qwen Coder .gguf"
 Write-Host "  models\vision\   <- Qwen2.5-VL .gguf + mmproj-model-f16.gguf"
 Write-Host ""
-Write-Host "From a project folder:"
-Write-Host "  $launcher"
-Write-Host "Or add $KitRoot to PATH and use magent.cmd inside magent\."
+Write-Host "One-time (add magent to PATH):"
+Write-Host "  cd $KitDir"
+Write-Host "  .\install-cli.bat"
+Write-Host "Daily — terminal in your project folder:"
+Write-Host "  magent"
+Write-Host "  (Kit also keeps $launcher for legacy/scripts.)"
 Write-Host "Docs: magent\docs\MAGENT_KIT.md"

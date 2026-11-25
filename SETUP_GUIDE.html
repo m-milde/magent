@@ -114,6 +114,9 @@
         Creates <code>magent-kit.json</code>, <code>Launch-Magent.cmd</code>, and <code>runtime\llama\</code>.
       </li>
       <li>
+        <b>CLI on PATH (once)</b> — from <code>magent\</code>: <code>.\install-cli.bat</code>. Open a <b>new</b> terminal so <code>magent</code> works in any folder.
+      </li>
+      <li>
         <b>Models</b> — download GGUF files once (LM Studio or Hugging Face). Copy into:
         <ul>
           <li><code>magent-kit\models\coder\</code> — <b>Qwen3 Coder</b> (or Qwen2.5-Coder-7B if you have 16&nbsp;GB RAM)</li>
@@ -122,9 +125,9 @@
         <p class="muted">~24&nbsp;GB RAM suggested for Qwen3-Coder-30B; ~18&nbsp;GB disk for the coder model.</p>
       </li>
       <li>
-        <b>First launch</b> — from your <b>project</b> folder (creates <code>.venv</code> + Playwright once):
+        <b>First launch</b> — open a terminal in your <b>project</b> folder (creates <code>.venv</code> + Playwright once):
         <div class="code"><button type="button" class="copy">Copy</button><pre>cd C:\projects\my-site
-C:\tools\magent-kit\Launch-Magent.cmd</pre></div>
+magent</pre></div>
         Wait for <i>Coder model ready.</i> Run <code>/doctor</code> — paths should show <b>OK</b>.
       </li>
     </ul>
@@ -141,7 +144,7 @@ C:\tools\magent-kit\Launch-Magent.cmd</pre></div>
     <h2 class="card-title">Every day</h2>
     <ol>
       <li>Open a terminal in <b>your project folder</b> (that folder is the workspace).</li>
-      <li>Run <code>Launch-Magent.cmd</code> or <code>magent</code> (after <code>install-cli.bat</code> once).</li>
+      <li>Run <code>magent</code> — only type that in the project folder terminal.</li>
       <li>Describe what you want in plain language, or use <code>/help</code> for slash commands.</li>
       <li>Quit <b>Ctrl+Shift+Q</b> — llama-server stops and frees memory.</li>
     </ol>

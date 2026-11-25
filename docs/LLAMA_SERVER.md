@@ -93,7 +93,7 @@ Then **close every PowerShell window** and open a new one. Windows only gives ne
 ## Every day
 
 1. Open **one** PowerShell window in your project folder.
-2. Type `magent` (or `C:\tools\magent\run.bat -w "C:\projects\my-site"`).
+2. Type **`magent`** (from that project directory). Optional elsewhere: `magent -w "C:\projects\my-site"`.
 3. Wait a few seconds. You will see:
 
    ```

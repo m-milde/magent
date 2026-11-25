@@ -46,6 +46,23 @@ class ToolSmokeScopeTests(unittest.TestCase):
         self.assertEqual(step.action, "proceed")
         self.assertEqual(turn_trust.web_smoke, "skipped")
 
+    def test_scoped_chart_id_skips_web_smoke_gate(self) -> None:
+        ui = MagicMock()
+        turn_trust = TurnTrustReport()
+        step = run_web_smoke_gate(
+            workspace=config.APP_DIR,
+            touched_paths={"index.html", "js/app.js"},
+            user_text="fix the two empty #lossChart",
+            client=MagicMock(),
+            model_id="test",
+            permission=config.PermissionMode.EDIT,
+            counters=WebSmokeGateCounters(),
+            turn_trust=turn_trust,
+            ui=ui,
+        )
+        self.assertEqual(step.action, "proceed")
+        self.assertEqual(turn_trust.web_smoke, "skipped")
+
 
 if __name__ == "__main__":
     unittest.main()

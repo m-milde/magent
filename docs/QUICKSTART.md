@@ -4,7 +4,7 @@ Matches the repo **`run.bat`** / **`magent.cmd`** launcher and the Textual UI de
 
 **Default stack:** Qwen Coder via **llama-server** on **:8080**, optional **Qwen2.5-VL** on **:8081**. See [LLAMA_SERVER.md](LLAMA_SERVER.md).
 
-**Easiest path:** [MAGENT_KIT.md](MAGENT_KIT.md) — `kit\setup-kit.ps1`, `bootstrap-llama.ps1`, drop GGUFs, run **`Launch-Magent.cmd`** (no `setx`).
+**Easiest path:** [MAGENT_KIT.md](MAGENT_KIT.md) — `kit\setup-kit.ps1`, `bootstrap-llama.ps1`, drop GGUFs, **`install-cli.bat`** once, then **`magent`** from any project folder (no `setx`).
 
 ## Run
 
@@ -12,16 +12,10 @@ From your **project folder** (recommended — that folder becomes the workspace)
 
 ```bat
 cd C:\projects\my-site
-C:\tools\magent\magent.cmd
+magent
 ```
 
-Or:
-
-```bat
-C:\tools\magent\run.bat
-```
-
-`run.bat` / `magent.cmd` remember **`MAGENT_START_DIR`** (where you launched), then start mAgent from the install folder. You do **not** need to `cd` into the mAgent repo for daily work.
+`magent.cmd` remembers **`MAGENT_START_DIR`** (where you launched), then starts mAgent from the install folder. You do **not** need to `cd` into the mAgent repo for daily work. One-time: **`install-cli.bat`** in the repo so `magent` is on PATH in new terminals.
 
 `run.bat` creates `.venv`, installs `requirements.txt`, and installs Playwright Chromium once.
 
@@ -29,7 +23,7 @@ C:\tools\magent\run.bat
 
 ### A — mAgent Kit (recommended on Windows)
 
-One-time: [MAGENT_KIT.md](MAGENT_KIT.md) — `magent-kit.json` beside the repo, models in `models\`, `Launch-Magent.cmd` from your project folder.
+One-time: [MAGENT_KIT.md](MAGENT_KIT.md) — `magent-kit.json` beside the repo, models in `models\`, `install-cli.bat`, then **`magent`** from your project folder.
 
 ### B — Qwen Coder via llama-server (`setx` paths)
 

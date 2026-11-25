@@ -21,10 +21,11 @@ Portable folder: **`magent-kit.json`** + relative paths — no `setx`. Scripts d
 cd C:\tools\magent-kit\magent
 .\kit\setup-kit.ps1
 .\kit\bootstrap-llama.ps1
+.\install-cli.bat
 # copy Qwen Coder + Qwen2.5-VL GGUFs into ..\models\...
 ```
 
-From any project folder: **`Launch-Magent.cmd`** (in the kit root). Full guide: [docs/MAGENT_KIT.md](docs/MAGENT_KIT.md).
+Open a **new** terminal in your **project folder** and run **`magent`** — that directory is the workspace. Full guide: [docs/MAGENT_KIT.md](docs/MAGENT_KIT.md).
 
 ## Prerequisites
 
