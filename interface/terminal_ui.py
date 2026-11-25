@@ -434,6 +434,7 @@ class AgentUI:
 | `/doctor` | Health: model server (llama or LM Studio), workspace, verify.yaml, toolchain |
 | `/serverlog [N]` | Last N lines of the llama-server log (default 30) |
 | `/smoke` | Built-in headless browser smoke (mAgent Playwright; not npm) |
+| `/smokefix` | Autofix + focused agent pass for contrast/theme failures |
 | `/verify` | List project hooks; `/verify run` runs them (FULL) |
 | `/status` | Model server, session, syntax toolchain (Node/tsc/esbuild) |
 | `/exit` | Quit |

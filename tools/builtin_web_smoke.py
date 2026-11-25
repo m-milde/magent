@@ -30,6 +30,31 @@ ENTRY_CANDIDATES = ("index.html", "Index.html")
 
 GATE_TITLE = "builtin web smoke (Playwright)"
 
+# Playwright — match body or html dark class / data-theme (not body-only).
+_JS_DARK_ACTIVE = """() => {
+  const root = document.documentElement;
+  const body = document.body;
+  if (body.classList.contains('dark-mode') || root.classList.contains('dark-mode')) return true;
+  if (body.getAttribute('data-theme') === 'dark' || root.getAttribute('data-theme') === 'dark') return true;
+  return false;
+}"""
+
+_JS_PAGE_BG = """() => {
+  function parseAlpha(bg) {
+    const m = bg.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+    if (!m) return null;
+  const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+    if (a < 0.08) return null;
+    return bg;
+  }
+  for (const el of [document.body, document.documentElement]) {
+    const bg = getComputedStyle(el).backgroundColor;
+    const opaque = parseAlpha(bg);
+    if (opaque) return opaque;
+  }
+  return getComputedStyle(document.body).backgroundColor;
+}"""
+
 
 def _touched_web_files(touched: list[str]) -> bool:
     for rel in touched:
@@ -160,7 +185,11 @@ def _run_checks(
     else:
         run_contrast = bool(run_contrast and config.BUILTIN_WEB_SMOKE_CONTRAST)
     prof = get_project_profile(workspace)
-    run_theme_toggle = run_theme_toggle and prof.smoke_theme_toggle
+    run_theme_toggle = (
+        run_theme_toggle
+        and prof.smoke_theme_toggle
+        and config.BUILTIN_WEB_SMOKE_THEME_TOGGLE
+    )
     from playwright.sync_api import sync_playwright
 
     js_errors: list[str] = []
@@ -201,15 +230,15 @@ def _run_checks(
 
             toggle = page.locator("#theme-toggle")
             if run_theme_toggle and toggle.count() > 0 and toggle.first.is_visible():
-                body = page.locator("body")
-                bg_before = body.evaluate("el => getComputedStyle(el).backgroundColor")
+                bg_before = page.evaluate(_JS_PAGE_BG)
                 toggle.first.click()
                 page.wait_for_timeout(350)
-                if not body.evaluate("el => el.classList.contains('dark-mode')"):
+                if not page.evaluate(_JS_DARK_ACTIVE):
                     return [
-                        "#theme-toggle clicked but body has no dark-mode class — check js/scripts.js"
+                        "#theme-toggle clicked but dark mode did not activate — "
+                        "set body.dark-mode, html.dark-mode, or data-theme=\"dark\" in JS."
                     ], artifacts
-                bg_after = body.evaluate("el => getComputedStyle(el).backgroundColor")
+                bg_after = page.evaluate(_JS_PAGE_BG)
                 if bg_after == bg_before:
                     return [format_theme_background_unchanged_smoke_error(workspace)], artifacts
                 if shot_dir is not None and capture_screenshots:
@@ -519,6 +548,7 @@ def builtin_web_smoke_nudge_message(
             "background did not change" in low
             or "computed background" in low
             or ("contrast (light)" in low and "theme toggle" in low)
+            or ("contrast" in low and "main heading" in low and "h1" in low)
         ):
             theme_failure = True
     if theme_failure and workspace is not None:

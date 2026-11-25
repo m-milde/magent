@@ -66,6 +66,7 @@ from core.turn_gates import (
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
+from core.edit_turn_guidance import web_repair_user_suffix
 from core.intent_signals import (
     turn_scope_user_suffix,
     user_minimal_edit_scope,
@@ -73,8 +74,10 @@ from core.intent_signals import (
     user_has_edit_intent,
     user_vision_qa_intent,
     user_scoped_edit_turn,
+    user_smoke_fixup_turn,
     user_visual_qa_intent,
     user_wants_smoke_driven_fixes,
+    user_web_repair_turn,
 )
 from core.turn_integrity import (
     snapshot_file_digests_for_delivery,
@@ -132,6 +135,21 @@ def tool_call_signature(name: str, arguments: str) -> str:
     except json.JSONDecodeError:
         parsed = arguments
     return json.dumps({"name": name, "arguments": parsed}, sort_keys=True, ensure_ascii=False)
+
+
+def _log_shell_output(ui: AgentUI, result: dict[str, Any]) -> None:
+    cmd = str(result.get("command", ""))[:120]
+    code = result.get("exit_code")
+    out = (result.get("stdout") or "").strip().splitlines()
+    err = (result.get("stderr") or "").strip().splitlines()
+    preview: list[str] = []
+    preview.extend(out[:4])
+    if err:
+        preview.append(f"stderr: {err[0][:120]}")
+    if preview:
+        ui.activity_note(
+            f"shell exit {code} · {cmd} → " + " | ".join(preview)[:350]
+        )
 
 
 def identical_tool_call_should_stop(seen_count: int) -> bool:
@@ -561,7 +579,13 @@ class AgentSession:
             self.ask_mode or user_read_only_intent(user_text, self.workspace)
         ) and not vision_qa_turn
         tool_free_turn = self.ask_mode or read_only_turn or vision_qa_turn
-        scoped_edit_turn = user_scoped_edit_turn(user_text, self.workspace)
+        smoke_fixup_turn = user_smoke_fixup_turn(user_text)
+        web_repair_turn = user_web_repair_turn(user_text, self.workspace)
+        scoped_edit_turn = (
+            user_scoped_edit_turn(user_text, self.workspace)
+            and not smoke_fixup_turn
+            and not web_repair_turn
+        )
         minimal_edit_turn = user_minimal_edit_scope(user_text, self.workspace)
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
@@ -575,6 +599,10 @@ class AgentSession:
                 user_content = user_content.rstrip() + scope
         elif read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
+        elif web_repair_turn and isinstance(user_content, str):
+            suffix = web_repair_user_suffix(user_content)
+            if suffix:
+                user_content = user_content.rstrip() + suffix
         elif scoped_edit_turn and isinstance(user_content, str):
             scope = turn_scope_user_suffix(user_text, self.workspace)
             if scope and scope.strip() not in user_content:
@@ -614,6 +642,14 @@ class AgentSession:
             ui.activity_note(
                 "Read/explain request — no file edits this turn (ask for a change to edit)"
             )
+        elif smoke_fixup_turn:
+            ui.activity_note(
+                "Smoke-fix pass — fix only run_web_smoke failures (contrast/theme/toggle)"
+            )
+        elif web_repair_turn:
+            ui.activity_note(
+                "Web repair — read → patch → validate; smoke deferred unless you asked for QA"
+            )
         elif minimal_edit_turn:
             ui.activity_note(
                 "Minimal change — stop after the edit succeeds; no extra fixes this turn"
@@ -642,8 +678,14 @@ class AgentSession:
         repeat_streak = 0
         repeat_nudge_sent = False
         minimal_edit_nudge_sent = False
+        read_path_counts: dict[str, int] = {}
+        read_repeat_nudge: set[str] = set()
         turn_change_start = len(self.backups.changes)
-        if minimal_edit_turn:
+        if smoke_fixup_turn:
+            max_iters = config.MAX_SMOKE_FIX_ITERATIONS
+        elif web_repair_turn:
+            max_iters = config.MAX_WEB_REPAIR_ITERATIONS
+        elif minimal_edit_turn:
             max_iters = config.MAX_MINIMAL_EDIT_ITERATIONS
         elif vision_qa_turn:
             max_iters = min(6, config.MAX_READ_TURN_ITERATIONS)
@@ -655,7 +697,72 @@ class AgentSession:
         ui.begin_turn_activity()
         try:
             warn_at = max(1, int(max_iters * TURN_BUDGET_WARN_RATIO))
-            for iteration in range(1, max_iters + 1):
+            iteration = 0
+            iter_limit = max_iters
+            cap_smoke_ran = False
+            while True:
+                if iteration >= iter_limit:
+                    if successful_edits > 0 and not cap_smoke_ran:
+                        cap_smoke_ran = True
+                        ui.activity_note(
+                            "Step limit with disk edits — running browser smoke gate before wrap-up…"
+                        )
+                        ws_cap = run_web_smoke_gate(
+                            workspace=self.workspace,
+                            touched_paths=touched_paths,
+                            user_text=user_text,
+                            client=self.client,
+                            model_id=self.model_id,
+                            permission=effective_perm,
+                            counters=web_smoke_gate_ct,
+                            turn_trust=turn_trust,
+                            ui=ui,
+                        )
+                        if ws_cap.action == "retry":
+                            bonus = config.WEB_SMOKE_STEP_BONUS_ITERATIONS
+                            if bonus > 0:
+                                if ws_cap.nudge:
+                                    push_guidance(self.messages, ws_cap.nudge)
+                                iter_limit += bonus
+                                ui.activity_note(
+                                    f"Smoke fix pass — up to {bonus} extra tool steps "
+                                    f"({iteration}/{iter_limit})."
+                                )
+                                continue
+                            if ws_cap.nudge:
+                                push_guidance(self.messages, ws_cap.nudge)
+                            self.persist(last_user_preview=user_text)
+                            return AgentRunResult(
+                                False,
+                                assistant_text=final_text,
+                                iterations=iteration,
+                                error=(
+                                    "Turn used all tool steps while browser smoke still reports issues "
+                                    "(see run_web_smoke output). "
+                                    "Try /clear, then a short prompt naming the smoke selectors."
+                                ),
+                            )
+                        last_raw_cap = _last_assistant_raw(self.messages)
+                        detail = (
+                            "reasoning-only (hidden tags)"
+                            if is_reasoning_only_reply(last_raw_cap)
+                            else "empty"
+                        )
+                        wrap = assistant_text_after_disk_edits(
+                            final_text,
+                            turn_trust,
+                            last_reply_detail=detail,
+                        )
+                        return self.finish_successful_turn(
+                            ui,
+                            user_text=user_text,
+                            assistant_text=wrap,
+                            touched_paths=touched_paths,
+                            turn_trust=turn_trust,
+                            iteration=iteration,
+                        )
+                    break
+                iteration += 1
                 ui.iteration_start(iteration)
                 if read_only_turn and iteration == max_iters - 1:
                     ui.activity_note(
@@ -895,9 +1002,29 @@ class AgentSession:
                                 ui.activity_note(
                                     f"Read-before-edit: blocked {name} → {tool_path}"
                                 )
+                                peek_note = ""
+                                if config.READ_BEFORE_EDIT_AUTO_PEEK and tool_path:
+                                    from tools.filesystem import tool_read_file
+
+                                    peek = tool_read_file(
+                                        self.workspace,
+                                        tool_path,
+                                        effective_perm,
+                                        start_line=1,
+                                        end_line=45,
+                                        line_numbers=True,
+                                    )
+                                    if peek.get("success") and peek.get("content"):
+                                        peek_note = (
+                                            "\n\n--- Disk preview (read before edit) ---\n"
+                                            + str(peek["content"])[:2800]
+                                        )
+                                        ui.activity_note(
+                                            f"Auto-peeked {tool_path} (lines 1–45) after read-before-edit block"
+                                        )
                                 result = {
                                     "success": False,
-                                    "error": blocked,
+                                    "error": blocked + peek_note,
                                     "read_before_edit": True,
                                     "path": tool_path,
                                 }
@@ -947,6 +1074,21 @@ class AgentSession:
                                     )
                             if name == "read_file" and result.get("success"):
                                 record_path_read(paths_read_this_turn, tool_path)
+                                if tool_path:
+                                    norm = tool_path.replace("\\", "/").lower()
+                                    read_path_counts[norm] = read_path_counts.get(norm, 0) + 1
+                                    n = read_path_counts[norm]
+                                    if n >= config.READ_SAME_PATH_WARN and norm not in read_repeat_nudge:
+                                        read_repeat_nudge.add(norm)
+                                        ui.activity_note(
+                                            f"Re-read {tool_path} ({n}×) — apply_patch/edit_file next."
+                                        )
+                                        push_guidance(
+                                            self.messages,
+                                            f"You read {tool_path!r} {n} times. "
+                                            "Edit with apply_patch or edit_file now, or finish.",
+                                        )
+                                        self.trim_messages(ui)
                             if (
                                 name == "run_terminal"
                                 and config.PROMPT_FOR_FULL_SHELL
@@ -966,10 +1108,16 @@ class AgentSession:
                                     f"{cmd[:500]}\n\n"
                                     "Allow to run once in your workspace?"
                                 )
-                                ui.activity_note("Shell blocked — waiting for your FULL approval…")
+                                ui.activity_note(f"Shell needs FULL: {cmd[:120]}")
+                                confirm_shell = getattr(ui, "confirm_full_shell", None)
                                 saved_perm = self.permission
                                 try:
-                                    if ui.confirm_action(body):
+                                    approved = (
+                                        confirm_shell(body)
+                                        if confirm_shell
+                                        else ui.confirm_action(body)
+                                    )
+                                    if approved:
                                         self.permission = PermissionMode.FULL
                                         self.refresh_system_prompt()
                                         full_ctx = ToolContext(
@@ -978,12 +1126,14 @@ class AgentSession:
                                             backups=self.backups,
                                             ask_only=read_only_turn,
                                         )
+                                        ui.activity_note(f"Shell running (FULL): {cmd[:200]}")
                                         result = cap_tool_result(
                                             name, execute_tool(name, args, full_ctx)
                                         )
                                         ui.activity_note(
                                             "Shell command finished (permission restored)."
                                         )
+                                        _log_shell_output(ui, result)
                                     else:
                                         result = {
                                             "success": False,
@@ -992,6 +1142,8 @@ class AgentSession:
                                 finally:
                                     self.permission = saved_perm
                                     self.refresh_system_prompt()
+                            elif name == "run_terminal" and result.get("success"):
+                                _log_shell_output(ui, result)
                         if name in EDIT_TOUCH_TOOLS:
                             rel_path = None
                             try:
@@ -1396,54 +1548,6 @@ class AgentSession:
                     iteration=iteration,
                 )
 
-            last_raw = _last_assistant_raw(self.messages)
-            if successful_edits > 0:
-                ui.activity_note(
-                    "Step limit with disk edits — running browser smoke gate before wrap-up…"
-                )
-                ws_step = run_web_smoke_gate(
-                    workspace=self.workspace,
-                    touched_paths=touched_paths,
-                    user_text=user_text,
-                    client=self.client,
-                    model_id=self.model_id,
-                    permission=effective_perm,
-                    counters=web_smoke_gate_ct,
-                    turn_trust=turn_trust,
-                    ui=ui,
-                )
-                if ws_step.action == "retry":
-                    if ws_step.nudge:
-                        push_guidance(self.messages, ws_step.nudge)
-                    self.persist(last_user_preview=user_text)
-                    return AgentRunResult(
-                        False,
-                        assistant_text=final_text,
-                        iterations=max_iters,
-                        error=(
-                            "Turn used all tool steps while browser smoke still reports issues "
-                            "(see run_web_smoke output). "
-                            "Ask explicitly for contrast/theme fixes or run /smoke and Allow."
-                        ),
-                    )
-                detail = (
-                    "reasoning-only (hidden tags)"
-                    if is_reasoning_only_reply(last_raw)
-                    else "empty"
-                )
-                wrap = assistant_text_after_disk_edits(
-                    final_text,
-                    turn_trust,
-                    last_reply_detail=detail,
-                )
-                return self.finish_successful_turn(
-                    ui,
-                    user_text=user_text,
-                    assistant_text=wrap,
-                    touched_paths=touched_paths,
-                    turn_trust=turn_trust,
-                    iteration=iteration,
-                )
             self.persist(last_user_preview=user_text)
             if read_only_turn:
                 summary, extra = self._complete_read_turn_summary(ui, step=max_iters)

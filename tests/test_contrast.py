@@ -24,6 +24,11 @@ class ContrastTests(unittest.TestCase):
         assert ratio is not None
         self.assertLess(ratio, 2.0)
 
+    def test_transparent_rgba_not_counted_as_black(self) -> None:
+        from tools.web_smoke_styles import parse_css_rgb
+
+        self.assertIsNone(parse_css_rgb("rgba(0, 0, 0, 0)"))
+
     def test_format_issue(self) -> None:
         lines = format_contrast_issues(
             [

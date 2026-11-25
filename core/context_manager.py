@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from core.turn_repair import repair_orphan_tool_calls, sanitize_tool_history
 
+import config
 from config import (
     CONTEXT_STALE_TOOL_MAX_CHARS,
     CONTEXT_TOOL_CALL_ARG_MAX_CHARS,
@@ -221,6 +222,48 @@ def _repair_message_tool_args(message: dict[str, Any]) -> dict[str, Any]:
     return _rewrite_tool_calls(message, max_arg_chars=None)
 
 
+_STALE_SMOKE_STUB = json.dumps(
+    {
+        "success": True,
+        "passed": False,
+        "_stale": "Earlier run_web_smoke output removed from context.",
+        "hint": "Call run_web_smoke for current failures.",
+    },
+    ensure_ascii=False,
+)
+
+
+def _collapse_stale_web_smoke_tools(
+    messages: list[dict[str, Any]],
+    *,
+    keep_recent: int | None = None,
+) -> list[dict[str, Any]]:
+    """Keep the latest smoke tool result; stub older ones so scoped tasks don't loop on stale contrast."""
+    keep = keep_recent if keep_recent is not None else config.CONTEXT_SMOKE_TOOL_KEEP
+    if keep < 0:
+        return messages
+    smoke_ids: list[str] = []
+    for m in messages:
+        if m.get("role") != "assistant":
+            continue
+        for tc in m.get("tool_calls") or []:
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function") or {}
+            if fn.get("name") == "run_web_smoke" and isinstance(tc.get("id"), str):
+                smoke_ids.append(tc["id"])
+    stale = set(smoke_ids[:-keep]) if len(smoke_ids) > keep else set()
+    if not stale:
+        return messages
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        if m.get("role") == "tool" and m.get("tool_call_id") in stale:
+            out.append({**m, "content": _STALE_SMOKE_STUB})
+            continue
+        out.append(m)
+    return out
+
+
 def _shrink_stale_payloads(
     messages: list[dict[str, Any]],
     *,
@@ -313,6 +356,7 @@ def trim_context(
     limit = max_chars if max_chars is not None else effective_context_char_limit(model_id)
     messages = repair_orphan_tool_calls(messages)
     messages = sanitize_tool_history(messages)
+    messages = _collapse_stale_web_smoke_tools(messages)
     messages = [_repair_message_tool_args(m) if m.get("tool_calls") else m for m in messages]
     before = estimate_message_chars(messages)
     if before <= limit:

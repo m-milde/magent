@@ -90,6 +90,7 @@ def augment_user_text_for_vision_fix(user_text: str) -> str:
     return user_text.rstrip() + VISION_FIX_USER_SUFFIX
 
 WEB_PROJECT_RULES = """
+- Greenfield: new files may use write_file. Fixing existing HTML/CSS/JS: read_file → apply_patch/edit_file only — never guess contents.
 - End-of-turn syntax gate also runs web coherence (HTML tag stack + JS/CSS): e.g. JS classList class must exist in CSS; duplicate </body> fails.
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
 - Do the user's stated task first — do not reopen unrelated areas (theme, contrast, other components) unless they named them this turn.

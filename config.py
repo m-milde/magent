@@ -244,6 +244,16 @@ MAX_READ_TURN_ITERATIONS = int(
 )
 # Single surgical edits (e.g. remove one CSS property) — stop expanding scope.
 MAX_MINIMAL_EDIT_ITERATIONS = int(os.environ.get("MAGENT_MAX_MINIMAL_EDIT_ITERATIONS", "12"))
+# Fix/repair on existing HTML/CSS/JS — smaller budget than full greenfield turns.
+MAX_WEB_REPAIR_ITERATIONS = int(os.environ.get("MAGENT_MAX_WEB_REPAIR_ITERATIONS", "28"))
+# Warn/stop when read_file hits the same path this many times in one turn.
+READ_SAME_PATH_WARN = int(os.environ.get("MAGENT_READ_SAME_PATH_WARN", "3"))
+# On read-before-edit block, attach first lines of the file to the tool error (helps local models).
+READ_BEFORE_EDIT_AUTO_PEEK = os.environ.get("MAGENT_READ_BEFORE_EDIT_AUTO_PEEK", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 # Warn in the activity bar when a turn is running low on tool steps.
 TURN_BUDGET_WARN_RATIO = float(os.environ.get("MAGENT_TURN_BUDGET_WARN_RATIO", "0.7"))
 # Textual UI: max prompts waiting while a turn is in progress (0 = reject new prompts).
@@ -321,6 +331,20 @@ VERIFY_GATE_ENABLED = True
 VERIFY_GATE_MAX_RETRIES = 2
 # Separate counter/limit from verify.yaml gate (web smoke used to share VERIFY_GATE_MAX_RETRIES).
 WEB_SMOKE_GATE_MAX_RETRIES = int(os.environ.get("MAGENT_WEB_SMOKE_GATE_MAX_RETRIES", "2"))
+# Extra tool steps after the main turn budget when step-limit smoke still wants a fix pass.
+WEB_SMOKE_STEP_BONUS_ITERATIONS = int(
+    os.environ.get("MAGENT_WEB_SMOKE_STEP_BONUS_ITERATIONS", "12")
+)
+# Dedicated /smokefix agent turn step budget (contrast/theme only).
+MAX_SMOKE_FIX_ITERATIONS = int(os.environ.get("MAGENT_MAX_SMOKE_FIX_ITERATIONS", "16"))
+# Apply safe CSS patches before asking the model to fix smoke failures.
+BUILTIN_WEB_SMOKE_AUTOFIX = os.environ.get("MAGENT_SMOKE_AUTOFIX", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Keep only this many run_web_smoke tool results in session context (older ones collapse).
+CONTEXT_SMOKE_TOOL_KEEP = int(os.environ.get("MAGENT_CONTEXT_SMOKE_TOOL_KEEP", "1"))
 # If True, skip hooks when permission is not FULL (gate still passes). If False, block until FULL.
 VERIFY_GATE_SKIP_WITHOUT_FULL = True
 # If True, show Allow/Deny before verify.yaml (and blocked run_terminal) instead of only skipping.
@@ -347,6 +371,10 @@ BUILTIN_WEB_SMOKE_VISION_TIMEOUT_SEC = 120
 BUILTIN_WEB_SMOKE_VISION_MAX_EDGE = 960
 # Programmatic contrast checks (getComputedStyle) in light + dark after toggle.
 BUILTIN_WEB_SMOKE_CONTRAST = True
+# Click #theme-toggle and run dark-mode contrast (static sites). Off = light-only smoke.
+BUILTIN_WEB_SMOKE_THEME_TOGGLE = os.environ.get(
+    "MAGENT_SMOKE_THEME_TOGGLE", "1"
+).lower() in ("1", "true", "yes")
 # Lint touched/entry HTML on disk + detect flex/grid children left as following siblings.
 BUILTIN_WEB_SMOKE_DOM_LAYOUT = True
 # Run optional VLM screenshot review when .html/.htm/.css was edited (not only on "visual" prompts).

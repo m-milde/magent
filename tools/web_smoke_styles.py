@@ -16,7 +16,14 @@ CONTRAST_AUDIT_JS = """
 () => {
   function parseRgb(css) {
     if (!css || css === 'transparent') return null;
-    const m = String(css).match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+    const s = String(css).trim();
+    const ra = s.match(/rgba\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*([\\d.]+)\\s*\\)/);
+    if (ra) {
+      const a = parseFloat(ra[4]);
+      if (a < 0.08) return null;
+      return [+ra[1], +ra[2], +ra[3]];
+    }
+    const m = s.match(/rgb\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)/);
     if (!m) return null;
     return [+m[1], +m[2], +m[3]];
   }
@@ -114,7 +121,17 @@ CONTRAST_AUDIT_JS = """
 def parse_css_rgb(color: str) -> tuple[int, int, int] | None:
     if not color or color == "transparent":
         return None
-    m = re.match(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", color.strip())
+    s = color.strip()
+    ra = re.match(
+        r"rgba\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)",
+        s,
+        re.I,
+    )
+    if ra:
+        if float(ra.group(4)) < 0.08:
+            return None
+        return int(ra.group(1)), int(ra.group(2)), int(ra.group(3))
+    m = re.match(r"rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)", s, re.I)
     if not m:
         return None
     return int(m.group(1)), int(m.group(2)), int(m.group(3))
@@ -141,6 +158,30 @@ def contrast_ratio(fg: str, bg: str) -> float | None:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+_TRANSPARENT_BLACK_BG = re.compile(
+    r"rgba\s*\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0(?:\.0+)?\s*\)",
+    re.I,
+)
+
+
+def contrast_issue_fix_hint(item: dict[str, Any]) -> str:
+    """Short, actionable hint for the model (not shown in older magent builds)."""
+    sel = str(item.get("selector", ""))
+    fg = str(item.get("fg", ""))
+    if sel == "h1" and ("0, 0, 0" in fg or "0,0,0" in fg):
+        return (
+            "Hint: set h1 color to var(--text-primary) or inherit; remove hardcoded #000000."
+        )
+    if sel == "#theme-toggle":
+        return "Hint: set #theme-toggle { color: var(--text-primary); } for light and dark."
+    if _TRANSPARENT_BLACK_BG.search(str(item.get("bg", ""))):
+        return (
+            "Hint: smoke treated a transparent background as black (fixed in recent mAgent); "
+            "if this persists, set an explicit color on the text selector."
+        )
+    return ""
+
+
 def format_contrast_issues(raw: list[dict[str, Any]], *, theme: str) -> list[str]:
     out: list[str] = []
     for item in raw:
@@ -155,10 +196,14 @@ def format_contrast_issues(raw: list[dict[str, Any]], *, theme: str) -> list[str
             "#theme-toggle",
             ".card-text",
         ) else ""
-        out.append(
+        line = (
             f"Contrast ({theme}): {label} ({sel}) ratio {ratio}:1 < {need}:1 "
             f"(fg {fg}, bg {bg}){eff} — adjust color on {sel}, not body background unless listed"
         )
+        hint = contrast_issue_fix_hint(item)
+        if hint:
+            line += f" — {hint}"
+        out.append(line)
     return out
 
 

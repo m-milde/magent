@@ -19,6 +19,8 @@ def smoke_fix_scope_guidance(user_text: str) -> str:
         "• read_file with line_numbers true on files you will edit; match disk exactly.",
         "• CSS: background-color transparent on headings/text is normal — the visible surface "
         "is the parent. Do not add body/html backgrounds unless a failure says to.",
+        "• Headings: use color: var(--text-primary) (or inherit), not hardcoded #000/#fff, "
+        "so light/dark both pass contrast.",
         "• Do not change h1, theme, or global colors unless the failure list or user message "
         "names that selector or task.",
         "• If a failure seems wrong, read the file and fix the user’s original task first; "

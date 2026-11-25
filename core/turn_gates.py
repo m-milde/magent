@@ -23,7 +23,9 @@ from core.turn_completion import DeliveryGateReport, TurnTrustReport
 from core.intent_signals import (
     user_minimal_edit_scope,
     user_scoped_edit_turn,
+    user_smoke_fixup_turn,
     user_wants_smoke_driven_fixes,
+    user_web_repair_turn,
 )
 from core.turn_integrity import (
     collect_target_paths,
@@ -340,10 +342,14 @@ def run_web_smoke_gate(
 ) -> GateStepResult:
     if not config.BUILTIN_WEB_SMOKE_ENABLED or not touched_paths:
         return GateStepResult("proceed")
-    if user_minimal_edit_scope(user_text) or user_scoped_edit_turn(user_text, workspace):
+    if (
+        user_minimal_edit_scope(user_text)
+        or user_scoped_edit_turn(user_text, workspace)
+        or user_web_repair_turn(user_text, workspace)
+    ):
         turn_trust.web_smoke = "skipped"
         ui.activity_note(
-            "Web smoke skipped — not in your prompt (use /smoke or ask for contrast/theme)."
+            "Web smoke skipped — fix/scope turn (use /smoke, /smokefix, or name contrast/theme)."
         )
         return GateStepResult("proceed")
     web_smoke = evaluate_builtin_web_smoke(
@@ -352,6 +358,18 @@ def run_web_smoke_gate(
         skip_if_unavailable=config.BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
         permission=permission,
     )
+    if not web_smoke.passed and config.BUILTIN_WEB_SMOKE_AUTOFIX:
+        from core.smoke_autofix import apply_autofix_for_smoke_report
+
+        patched = apply_autofix_for_smoke_report(workspace, web_smoke)
+        if patched:
+            ui.activity_note("Smoke autofix: " + ", ".join(patched))
+            web_smoke = evaluate_builtin_web_smoke(
+                workspace,
+                touched_paths,
+                skip_if_unavailable=config.BUILTIN_WEB_SMOKE_SKIP_UNAVAILABLE,
+                permission=permission,
+            )
     if (
         web_smoke.passed
         and config.BUILTIN_WEB_SMOKE_VISION_REVIEW
@@ -409,8 +427,10 @@ def run_web_smoke_gate(
     if not web_smoke.passed:
         scoped_retry = smoke_should_auto_retry(user_text)
         confirm = getattr(ui, "confirm_action", None)
-        user_fix = False
-        if config.SMOKE_GATE_ASK_BEFORE_FIX and confirm:
+        user_fix = user_smoke_fixup_turn(user_text)
+        if user_fix:
+            ui.activity_note("Smoke-fix pass — auto-retry without Allow dialog.")
+        elif config.SMOKE_GATE_ASK_BEFORE_FIX and confirm:
             ui.status("Browser check found issues — Allow/Deny to fix or finish.")
             ui.activity_note(
                 "Smoke/contrast: click Allow to fix now, Deny to finish your task."

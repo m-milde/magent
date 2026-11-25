@@ -276,9 +276,24 @@ def user_visual_qa_intent(user_text: str) -> bool:
     return bool(_I18N_VISUAL.search(user_text or ""))
 
 
+SMOKE_FIX_PASS_PREFIX = "[mAgent smoke fix pass]"
+_SMOKE_FIX_PASS_TAG = re.compile(r"(?i)\[mAgent smoke fix pass\]")
+_SMOKE_FIX_CMD = re.compile(r"(?i)^/smokefix\b")
+
+
+def user_smoke_fixup_turn(user_text: str) -> bool:
+    """Dedicated contrast/theme pass (/smokefix or tagged user line)."""
+    text = (user_text or "").strip()
+    if not text:
+        return False
+    if _SMOKE_FIX_CMD.match(text):
+        return True
+    return _SMOKE_FIX_PASS_TAG.search(text) is not None
+
+
 _SMOKE_FIX_CUES = re.compile(
     r"(?iu)\b("
-    r"theme|toggle|dark\s*mode|light\s*mode|contrast|accessib|a11y|wcag|"
+    r"theme|toggle|dark\s*theme|dark\s*mode|light\s*mode|contrast|accessib|a11y|wcag|"
     r"smoke\s*test|browser\s*check|visual\s*qa|run_web_smoke|/smoke"
     r")\b"
 )
@@ -288,6 +303,8 @@ def user_wants_smoke_driven_fixes(user_text: str) -> bool:
     """True when the user asked for contrast/theme/QA — auto smoke retry is in scope."""
     if not user_text:
         return False
+    if user_smoke_fixup_turn(user_text):
+        return True
     if user_visual_qa_intent(user_text) or _SMOKE_FIX_CUES.search(user_text):
         return True
     if user_fix_intent(user_text) and _SMOKE_FIX_CUES.search(user_text):
@@ -301,7 +318,31 @@ def user_scoped_edit_turn(user_text: str, workspace: Path | None = None) -> bool
         return False
     if not user_has_edit_intent(user_text, workspace):
         return False
+    if user_web_repair_turn(user_text, workspace):
+        return False
     return not user_wants_smoke_driven_fixes(user_text)
+
+
+def user_web_repair_turn(user_text: str, workspace: Path | None = None) -> bool:
+    """Fix/repair on an existing HTML/CSS/JS pipeline — tight edit discipline, defer smoke."""
+    if not user_text or user_read_only_intent(user_text, workspace):
+        return False
+    if not user_has_edit_intent(user_text, workspace):
+        return False
+    if user_smoke_fixup_turn(user_text):
+        return False
+    part = user_message_part(user_text)
+    if re.search(r"(?iu)\b(/smoke|smoke\s*test|contrast|wcag|a11y)\b", part):
+        return False
+    if user_minimal_edit_scope(user_text, workspace):
+        return False
+    if not (user_fix_intent(part) or _I18N_FIX.search(part)):
+        return False
+    _WEB_FILE_TOKEN = re.compile(r"(?i)\b[\w./\\-]+\.(?:css|scss|js|mjs|cjs|html?)\b")
+    named_web = has_web_path_cue(part, workspace=workspace) or bool(_WEB_FILE_TOKEN.search(part))
+    if workspace is not None and (workspace.resolve() / "index.html").is_file():
+        return named_web or has_structural_markup_cue(part)
+    return named_web
 
 
 _MINIMAL_EDIT = re.compile(

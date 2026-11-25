@@ -277,6 +277,12 @@ def handle_slash_command(
             ui.error(err)
         return CommandResult(True)
 
+    if cmd == "/smokefix":
+        from core.smoke_autofix import run_smoke_fixup_command
+
+        run_smoke_fixup_command(session, ui)
+        return CommandResult(True)
+
     if cmd == "/serverlog":
         from core import llama_server
 
