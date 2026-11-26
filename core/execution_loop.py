@@ -76,6 +76,7 @@ from core.edit_file_scope import (
 from core.edit_turn_guidance import web_repair_user_suffix
 from core.intent_signals import (
     turn_scope_user_suffix,
+    user_contrast_edit_task,
     user_minimal_edit_scope,
     user_read_only_intent,
     user_has_edit_intent,
@@ -105,6 +106,12 @@ from tools.verification import EDIT_TOUCH_TOOLS
 
 
 from core.text_sanitize import is_reasoning_only_reply, strip_think_blocks  # noqa: E402
+from core.verify_loop_guard import (
+    REDUNDANT_SMOKE_RESULT,
+    is_verify_only_tool_batch,
+    should_finish_after_verify_tools,
+    verify_batch_all_ok,
+)
 
 
 # Model promised work in prose but returned no tool_calls — common with some local LLMs.
@@ -601,6 +608,7 @@ class AgentSession:
             and not web_repair_turn
         )
         minimal_edit_turn = user_minimal_edit_scope(user_text, self.workspace)
+        contrast_edit_turn = user_contrast_edit_task(user_text, self.workspace)
         edit_file_scope = parse_user_edit_file_scope(user_text, self.workspace)
         file_scope_turn = edit_file_scope.active
         user_content: str | list[dict[str, Any]] = (
@@ -641,6 +649,7 @@ class AgentSession:
             user_wants_smoke_driven_fixes(user_text)
             and not vision_fix_turn
             and not file_scope_turn
+            and not contrast_edit_turn
         )
         tools = (
             None
@@ -687,6 +696,10 @@ class AgentSession:
             ui.activity_note(
                 "Minimal change — stop after the edit succeeds; no extra fixes this turn"
             )
+        elif contrast_edit_turn:
+            ui.activity_note(
+                "Surgical visual edit — scoped colors/contrast; mid-turn smoke off"
+            )
         elif scoped_edit_turn:
             ui.activity_note(
                 "Task scope — run_web_smoke off until you ask for browser/QA/contrast/theme"
@@ -713,11 +726,15 @@ class AgentSession:
         minimal_edit_nudge_sent = False
         read_path_counts: dict[str, int] = {}
         read_repeat_nudge: set[str] = set()
+        smoke_passed_since_edit = False
+        verify_only_steps_since_edit = 0
         turn_change_start = len(self.backups.changes)
         if smoke_fixup_turn:
             max_iters = config.MAX_SMOKE_FIX_ITERATIONS
         elif web_repair_turn:
             max_iters = config.MAX_WEB_REPAIR_ITERATIONS
+        elif contrast_edit_turn:
+            max_iters = config.MAX_CONTRAST_EDIT_ITERATIONS
         elif minimal_edit_turn:
             max_iters = config.MAX_MINIMAL_EDIT_ITERATIONS
         elif vision_qa_turn:
@@ -943,6 +960,7 @@ class AgentSession:
                         ui.assistant_message(assistant_content)
                     ui.activity_note(f"Model returned {len(tool_calls)} tool call(s)")
                     repeated_name = ""
+                    verify_tool_results: list[dict[str, Any]] = []
                     for i, tc in enumerate(tool_calls):
                         name = tc.function.name
                         args = repaired_args[i]
@@ -1118,6 +1136,15 @@ class AgentSession:
                                         "preview_rejected": True,
                                         "path": tool_path,
                                     }
+                                elif (
+                                    name == "run_web_smoke"
+                                    and config.REDUNDANT_WEB_SMOKE_BLOCK
+                                    and smoke_passed_since_edit
+                                ):
+                                    result = dict(REDUNDANT_SMOKE_RESULT)
+                                    ui.activity_note(
+                                        "Skipped redundant run_web_smoke (already passed this turn)."
+                                    )
                                 else:
                                     result = cap_tool_result(
                                         name, execute_tool(name, args, ctx)
@@ -1218,6 +1245,8 @@ class AgentSession:
                                 if result.get("success"):
                                     touched_paths.add(rel_path.strip())
                                     successful_edits += 1
+                                    smoke_passed_since_edit = False
+                                    verify_only_steps_since_edit = 0
                                     if (
                                         minimal_edit_turn
                                         and not minimal_edit_nudge_sent
@@ -1288,6 +1317,14 @@ class AgentSession:
                                             )
                                     if name in ("edit_file", "apply_patch"):
                                         self.trim_messages(ui)
+                        if name in ("run_web_smoke", "validate_syntax", "verify_file"):
+                            verify_tool_results.append(result)
+                        if (
+                            name == "run_web_smoke"
+                            and result.get("success")
+                            and result.get("passed") is True
+                        ):
+                            smoke_passed_since_edit = True
                         if (
                             name == "run_web_smoke"
                             and result.get("success")
@@ -1347,6 +1384,11 @@ class AgentSession:
                                 "content": json.dumps(result, ensure_ascii=False),
                             }
                         )
+                    batch_names = [tc.function.name for tc in tool_calls]
+                    if is_verify_only_tool_batch(batch_names) and verify_batch_all_ok(
+                        batch_names, verify_tool_results
+                    ):
+                        verify_only_steps_since_edit += len(batch_names)
                     self.trim_messages(ui)
                     if repeated_name:
                         self.persist(last_user_preview=user_text)
@@ -1359,7 +1401,24 @@ class AgentSession:
                                 "That loop was burning steps without new work."
                             ),
                         )
-                    continue
+                    if should_finish_after_verify_tools(
+                        enabled=config.VERIFY_DONE_SHORT_CIRCUIT,
+                        assistant_text=assistant_content,
+                        tool_names=batch_names,
+                        tool_results=verify_tool_results
+                        if is_verify_only_tool_batch(batch_names)
+                        else [],
+                        successful_edits=successful_edits,
+                        smoke_passed_since_edit=smoke_passed_since_edit,
+                        verify_only_steps_since_edit=verify_only_steps_since_edit,
+                        max_verify_only_steps=config.MAX_VERIFY_ONLY_TOOL_STEPS,
+                    ):
+                        final_text = assistant_content or final_text
+                        ui.activity_note(
+                            "Verification green — ending turn (no more smoke/validate loop)."
+                        )
+                    else:
+                        continue
 
                 if assistant_content:
                     ui.assistant_message(assistant_content)

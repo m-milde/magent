@@ -67,7 +67,7 @@ class ReadTurnEnforcementTests(unittest.TestCase):
                 self.assertIn("task scope", turn_scope_user_suffix(msg).lower())
         self.assertFalse(user_scoped_edit_turn("fix theme toggle contrast"))
         self.assertTrue(user_wants_smoke_driven_fixes("fix theme toggle contrast"))
-        self.assertTrue(user_wants_smoke_driven_fixes("improve accessibility contrast on buttons"))
+        self.assertFalse(user_wants_smoke_driven_fixes("improve accessibility contrast on buttons"))
 
     def test_losschart_suffix_names_targets(self) -> None:
         msg = "fix the two empty #lossChart"

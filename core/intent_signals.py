@@ -31,7 +31,7 @@ _DOM_HINT = re.compile(
 _I18N_EDIT = re.compile(
     r"(?iu)\b("
     r"add|remove|delete|change|update|edit|fix|insert|modify|tweak|style|move|rename|"
-    r"create|build|write|replace|append|prepend|strip|darken|lighten|adjust|tune|improve|"
+    r"create|build|write|replace|append|prepend|strip|darken|lighten|adjust|tune|improve|make|"
     r"hinzu(?:fügen|fugen)|ändere|andere|erstelle|bearbeite|"
     r"agregar|añadir|cambiar|actualizar|crear|modificar|"
     r"ajouter|modifier|créer|supprimer|changer|"
@@ -291,23 +291,122 @@ def user_smoke_fixup_turn(user_text: str) -> bool:
     return _SMOKE_FIX_PASS_TAG.search(text) is not None
 
 
-_SMOKE_FIX_CUES = re.compile(
+_SMOKE_QA_EXPLICIT = re.compile(
+    r"(?iu)\b(/smoke(?:fix)?|smoke\s*test|run_web_smoke|browser\s*check|visual\s*qa)\b"
+)
+_THEME_SMOKE_CUE = re.compile(
     r"(?iu)\b("
-    r"theme|toggle|dark\s*theme|dark\s*mode|light\s*mode|contrast|accessib|a11y|wcag|"
-    r"smoke\s*test|browser\s*check|visual\s*qa|run_web_smoke|/smoke"
+    r"theme\s*toggle|#theme-toggle|dark\s*theme|light\s*theme|"
+    r"toggle\s+contrast|contrast\s+.*\btoggle\b|toggle\b.*\bcontrast"
     r")\b"
+)
+_VISUAL_PROPERTY = re.compile(
+    r"(?iu)\b("
+    r"contrast|readability|legibility|visibility|"
+    r"colors?|colours?|backgrounds?|foregrounds?|"
+    r"border[- ]colors?|box-shadows?|opacity|transparen\w*|"
+    r"readable|legible|"
+    r"highlight|shade|tint|hue|brightness|"
+    r"dark\s*mode|light\s*mode"
+    r")\b"
+)
+_UI_CONTAINER = re.compile(
+    r"(?iu)\b("
+    r"sections?|cards?|panels?|widgets?|components?|blocks?|tiles?|"
+    r"headers?|footers?|sidebars?|nav(?:bars?)?|menus?|modals?|dialogs?|"
+    r"forms?|inputs?|fields?|buttons?|tables?|rows?|cells?|lists?|items?|"
+    r"heroes?|banners?|containers?|wrappers?|regions?|areas?|columns?|"
+    r"grids?|galleries?|carousels?|tabs?|accordions?|toolbars?|asides?|"
+    r"pages?|screens?|views?"
+    r")\b"
+)
+_EDIT_VERB_NEAR_VISUAL = re.compile(
+    r"(?iu)\b(?:fix|improve|increase|adjust|tweak|enhance|better|update|change|make)\b"
+    r"[\w\s\-'\",]{0,96}\b(?:contrast|readability|legibility|readable|legible|"
+    r"colors?|colours?|backgrounds?|visible)\b"
 )
 
 
+def _class_targets_in_message(text: str) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in re.finditer(r"(?<![\w./\\])(\.[a-z][\w-]*)", text, re.I):
+        tok = m.group(1)
+        low = tok.lower()
+        if low not in seen:
+            seen.add(low)
+            out.append(tok)
+    return out
+
+
+def _quoted_ui_labels(text: str) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for m in re.finditer(r"""["']([^"']{3,80})["']""", text):
+        label = m.group(1).strip()
+        if not label or label.lower() in seen:
+            continue
+        seen.add(label.lower())
+        out.append(label)
+    return out[:6]
+
+
+def user_contrast_edit_task(user_text: str, workspace: Path | None = None) -> bool:
+    """Surgical visual edit (colors/contrast/backgrounds) on user-named UI — not browser QA."""
+    if not user_text or user_read_only_intent(user_text, workspace):
+        return False
+    if not user_has_edit_intent(user_text, workspace):
+        return False
+    if user_smoke_fixup_turn(user_text):
+        return False
+    part = user_message_part(user_text)
+    if _SMOKE_QA_EXPLICIT.search(part):
+        return False
+    if _THEME_SMOKE_CUE.search(part):
+        return False
+    if _EDIT_VERB_NEAR_VISUAL.search(part):
+        return True
+    if not _VISUAL_PROPERTY.search(part):
+        return False
+    if _UI_CONTAINER.search(part):
+        return True
+    if _named_dom_targets(part) or _class_targets_in_message(part):
+        return True
+    if has_structural_markup_cue(part):
+        return True
+    if _quoted_ui_labels(part):
+        return True
+    if paths_in_message(part, workspace=workspace) and (
+        _UI_CONTAINER.search(part)
+        or _named_dom_targets(part)
+        or _class_targets_in_message(part)
+    ):
+        return True
+    return False
+
+
+# Clearer alias for callers/docs — same behavior.
+user_surgical_visual_edit_task = user_contrast_edit_task
+
+
 def user_wants_smoke_driven_fixes(user_text: str) -> bool:
-    """True when the user asked for contrast/theme/QA — auto smoke retry is in scope."""
+    """True when the user asked for browser QA — not a surgical contrast edit."""
     if not user_text:
         return False
     if user_smoke_fixup_turn(user_text):
         return True
-    if user_visual_qa_intent(user_text) or _SMOKE_FIX_CUES.search(user_text):
+    part = user_message_part(user_text)
+    if user_contrast_edit_task(user_text):
+        return False
+    if _SMOKE_QA_EXPLICIT.search(part):
         return True
-    if user_fix_intent(user_text) and _SMOKE_FIX_CUES.search(user_text):
+    if _THEME_SMOKE_CUE.search(part):
+        return True
+    if user_visual_qa_intent(user_text) and not user_has_edit_intent(user_text):
+        return True
+    if user_fix_intent(user_text) and re.search(
+        r"(?iu)\b(wcag|a11y|accessib(?:ility)?)\s*(?:audit|check|test)\b", part
+    ):
         return True
     return False
 
@@ -320,6 +419,8 @@ def user_scoped_edit_turn(user_text: str, workspace: Path | None = None) -> bool
         return False
     if user_web_repair_turn(user_text, workspace):
         return False
+    if user_contrast_edit_task(user_text, workspace):
+        return True
     return not user_wants_smoke_driven_fixes(user_text)
 
 
@@ -332,7 +433,11 @@ def user_web_repair_turn(user_text: str, workspace: Path | None = None) -> bool:
     if user_smoke_fixup_turn(user_text):
         return False
     part = user_message_part(user_text)
-    if re.search(r"(?iu)\b(/smoke|smoke\s*test|contrast|wcag|a11y)\b", part):
+    if _SMOKE_QA_EXPLICIT.search(part) or re.search(
+        r"(?iu)\b(wcag|a11y)\s*(?:audit|check|test)\b", part
+    ):
+        return False
+    if user_contrast_edit_task(user_text, workspace):
         return False
     if user_minimal_edit_scope(user_text, workspace):
         return False
@@ -374,6 +479,51 @@ def user_minimal_edit_scope(user_text: str, workspace: Path | None = None) -> bo
     return False
 
 
+def turn_contrast_edit_suffix(user_text: str, workspace: Path | None = None) -> str:
+    """Scoped instructions for any surgical visual edit (not site-specific)."""
+    if not user_contrast_edit_task(user_text, workspace):
+        return ""
+    part = user_message_part(user_text)
+    hints: list[str] = []
+    ids = _named_dom_targets(part)
+    classes = _class_targets_in_message(part)
+    if ids or classes:
+        hints.append(
+            "Named selectors this turn: " + ", ".join(ids + classes) + "."
+        )
+    labels = _quoted_ui_labels(part)
+    if labels:
+        hints.append(
+            "User-named labels: "
+            + ", ".join(repr(x) for x in labels)
+            + " — search_in_files or read HTML to find matching markup/classes."
+        )
+    paths = sorted(paths_in_message(part, workspace=workspace))
+    file_line = ""
+    style_paths = [p for p in paths if PurePosixPath(p).suffix.lower() in (".css", ".scss")]
+    if style_paths:
+        file_line = "Edit files: " + ", ".join(style_paths) + "."
+    elif paths:
+        file_line = "User paths: " + ", ".join(paths[:8]) + "."
+    elif workspace is not None and (workspace.resolve() / "index.html").is_file():
+        file_line = (
+            "Static web project — read the stylesheet(s) linked from index.html "
+            "unless the user named a path."
+        )
+    focus = " ".join(h for h in [file_line, *hints] if h)
+    return (
+        "\n\n---\n"
+        "[mAgent surgical visual edit] Change only the colors/contrast/backgrounds the user "
+        "named — this is not a browser QA pass.\n"
+        f"{focus}\n"
+        "Workflow: read_file (line_numbers) → apply_patch or edit_file (4–12 lines) → "
+        "validate_syntax on touched file(s) once → reply done with no more tools.\n"
+        "• Prefer existing CSS variables/tokens; do not restyle the whole site.\n"
+        "• Do NOT call run_web_smoke mid-turn unless they asked for /smoke or a smoke test.\n"
+        "• Do not expand to global theme, unrelated sections, or components they did not name."
+    )
+
+
 def turn_minimal_edit_suffix(user_text: str, workspace: Path | None = None) -> str:
     if not user_minimal_edit_scope(user_text, workspace):
         return ""
@@ -410,6 +560,8 @@ def _named_dom_targets(user_text: str) -> list[str]:
 def turn_scope_user_suffix(user_text: str, workspace: Path | None = None) -> str:
     if user_minimal_edit_scope(user_text, workspace):
         return turn_minimal_edit_suffix(user_text, workspace)
+    if user_contrast_edit_task(user_text, workspace):
+        return turn_contrast_edit_suffix(user_text, workspace)
     if not user_scoped_edit_turn(user_text, workspace):
         return ""
     part = user_message_part(user_text)

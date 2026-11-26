@@ -1,0 +1,85 @@
+# Copyright (c) 2026 M.Milde <m.milde@gmail.com>
+# mAgent — local LM Studio coding agent (https://github.com/mmilde-tech/magent)
+# Free use; no sale, rebrand, or profit from this software.
+# See LICENSE.
+
+"""Avoid run_web_smoke / validate_syntax loops when the task is already green."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+VERIFY_ONLY_TOOLS = frozenset({"run_web_smoke", "validate_syntax", "verify_file"})
+
+_DONE_HINT = re.compile(
+    r"(?i)\b("
+    r"(?:task |work )?(?:is )?(?:done|complete|finished)|"
+    r"successfully completed|"
+    r"all set|"
+    r"no further (?:action|changes)|"
+    r"let me know if"
+    r")\b"
+)
+
+
+def assistant_claims_done(text: str) -> bool:
+    t = (text or "").strip()
+    return bool(t and _DONE_HINT.search(t))
+
+
+def is_verify_only_tool_batch(tool_names: list[str]) -> bool:
+    return bool(tool_names) and all(n in VERIFY_ONLY_TOOLS for n in tool_names)
+
+
+def verify_tool_result_ok(name: str, result: dict[str, Any]) -> bool:
+    if not result.get("success"):
+        return False
+    if name == "run_web_smoke":
+        return result.get("passed") is True or bool(result.get("skipped_redundant"))
+    if name == "validate_syntax":
+        return result.get("valid") is not False
+    return True
+
+
+def verify_batch_all_ok(tool_names: list[str], results: list[dict[str, Any]]) -> bool:
+    if len(tool_names) != len(results):
+        return False
+    return all(verify_tool_result_ok(n, r) for n, r in zip(tool_names, results))
+
+
+def should_finish_after_verify_tools(
+    *,
+    enabled: bool,
+    assistant_text: str,
+    tool_names: list[str],
+    tool_results: list[dict[str, Any]],
+    successful_edits: int,
+    smoke_passed_since_edit: bool,
+    verify_only_steps_since_edit: int,
+    max_verify_only_steps: int,
+) -> bool:
+    if not enabled or successful_edits < 1:
+        return False
+    if not is_verify_only_tool_batch(tool_names):
+        return False
+    if not verify_batch_all_ok(tool_names, tool_results):
+        return False
+    if not smoke_passed_since_edit:
+        return False
+    if assistant_claims_done(assistant_text):
+        return True
+    if verify_only_steps_since_edit >= max_verify_only_steps:
+        return True
+    return False
+
+
+REDUNDANT_SMOKE_RESULT: dict[str, Any] = {
+    "success": True,
+    "passed": True,
+    "skipped_redundant": True,
+    "message": (
+        "Browser smoke already passed this turn since your last file edit. "
+        "Do not call run_web_smoke again — reply with a short summary and no tools."
+    ),
+}

@@ -42,6 +42,8 @@ Positioning: **local coding agent (llama-server + optional VLM) that proves disk
 | **Pasted image paths** | Quoted `C:\…\file.png` in task text — `core/image_ref_paths.py` |
 | **Vision Q&A routing** | Describe/read intent from user line only (not VLM summary keywords) — `user_message_part` |
 | **apply_patch fuzzy** | Blank context, remove-line anchor; ambiguous multi-match refused; read_file window tie-break — `tools/patch_apply.py` |
+| **Verify loop guard** | Skip redundant mid-turn smoke; finish when smoke+done — `core/verify_loop_guard.py` |
+| **Surgical visual edit** | User-named colors/contrast/UI surfaces ≠ browser QA; 14-step budget — `core/intent_signals.py` |
 | **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
 | **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |
 | **Docs + UI: llama-first** | README, SETUP_GUIDE, QUICKSTART, `/doctor`/`/model`/`/status` use `MODEL_SERVER_NAME`; LM Studio = optional fallback |

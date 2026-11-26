@@ -82,8 +82,8 @@ VISION_FIX_USER_SUFFIX = """
 - If the user limited file types or paths (e.g. CSS only, only scripts.js, do not touch html), obey that strictly.
 - Otherwise find related HTML/CSS/JS and fix with edit tools.
 - Do not only redescribe the image.
-- Do **not** call run_web_smoke or chase contrast/theme/a11y unless the user named them in this message.
-- Ignore smoke/contrast warnings; finish the screenshot task first."""
+- If they ask to fix contrast or card/section colors, change CSS for that section only — do not run browser smoke unless they said /smoke or smoke test.
+- Ignore old smoke/contrast tool output; finish the screenshot task first."""
 
 
 def augment_user_text_for_vision_fix(user_text: str) -> str:
@@ -97,6 +97,7 @@ WEB_PROJECT_RULES = """
 - Static pages (HTML/CSS/JS): matching open/close tags; exactly one </body> and one main script bundle. After HTML edits, validate_syntax on index.html and linked css/js.
 - Do the user's stated task first — do not reopen unrelated areas (theme, contrast, other components) unless they named them this turn.
 - mAgent may run browser smoke at turn end after web file edits; you do not need to call run_web_smoke mid-turn unless the user asked for QA.
+- When run_web_smoke passes and validate_syntax is valid, stop calling tools — summarize in chat only (mAgent ends the turn).
 - If smoke reports theme/contrast issues but the user did not ask for that work, finish their task and mention smoke — do not hijack the turn.
 - Smoke/contrast messages name specific selectors — fix only those; do not invent transparency, body background, or h1 problems not in the failure text.
 - When the user *does* ask for theme/dark mode: if JS adds a class to body, CSS must define that class with real overrides; one body.dark-mode block with explicit background/color tokens.

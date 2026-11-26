@@ -248,6 +248,8 @@ MAX_READ_TURN_ITERATIONS = int(
 MAX_MINIMAL_EDIT_ITERATIONS = int(os.environ.get("MAGENT_MAX_MINIMAL_EDIT_ITERATIONS", "12"))
 # Fix/repair on existing HTML/CSS/JS — smaller budget than full greenfield turns.
 MAX_WEB_REPAIR_ITERATIONS = int(os.environ.get("MAGENT_MAX_WEB_REPAIR_ITERATIONS", "28"))
+# Surgical visual edits (colors/contrast/backgrounds on named UI) — avoid 40-step smoke spirals.
+MAX_CONTRAST_EDIT_ITERATIONS = int(os.environ.get("MAGENT_MAX_CONTRAST_EDIT_ITERATIONS", "14"))
 # Warn/stop when read_file hits the same path this many times in one turn.
 READ_SAME_PATH_WARN = int(os.environ.get("MAGENT_READ_SAME_PATH_WARN", "3"))
 # On read-before-edit block, attach first lines of the file to the tool error (helps local models).
@@ -337,6 +339,20 @@ WEB_SMOKE_GATE_MAX_RETRIES = int(os.environ.get("MAGENT_WEB_SMOKE_GATE_MAX_RETRI
 WEB_SMOKE_STEP_BONUS_ITERATIONS = int(
     os.environ.get("MAGENT_WEB_SMOKE_STEP_BONUS_ITERATIONS", "12")
 )
+# Finish the turn when the model says done but keeps calling run_web_smoke / validate_syntax.
+VERIFY_DONE_SHORT_CIRCUIT = os.environ.get("MAGENT_VERIFY_DONE_SHORT_CIRCUIT", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Skip a second Playwright smoke in the same turn after smoke already passed (since last edit).
+REDUNDANT_WEB_SMOKE_BLOCK = os.environ.get("MAGENT_REDUNDANT_WEB_SMOKE_BLOCK", "1").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+# Cap verify-only tool steps after edits (smoke/validate loops).
+MAX_VERIFY_ONLY_TOOL_STEPS = int(os.environ.get("MAGENT_MAX_VERIFY_ONLY_TOOL_STEPS", "4"))
 # Dedicated /smokefix agent turn step budget (contrast/theme only).
 MAX_SMOKE_FIX_ITERATIONS = int(os.environ.get("MAGENT_MAX_SMOKE_FIX_ITERATIONS", "16"))
 # Apply safe CSS patches before asking the model to fix smoke failures.
