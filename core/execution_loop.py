@@ -108,6 +108,7 @@ from tools.verification import EDIT_TOUCH_TOOLS
 from core.text_sanitize import is_reasoning_only_reply, strip_think_blocks  # noqa: E402
 from core.verify_loop_guard import (
     REDUNDANT_SMOKE_RESULT,
+    REDUNDANT_VALIDATE_RESULT,
     is_verify_only_tool_batch,
     should_finish_after_verify_tools,
     verify_batch_all_ok,
@@ -727,6 +728,8 @@ class AgentSession:
         read_path_counts: dict[str, int] = {}
         read_repeat_nudge: set[str] = set()
         smoke_passed_since_edit = False
+        syntax_valid_since_edit = False
+        last_syntax_valid_path = ""
         verify_only_steps_since_edit = 0
         turn_change_start = len(self.backups.changes)
         if smoke_fixup_turn:
@@ -985,16 +988,44 @@ class AgentSession:
                             )
                             self.trim_messages(ui)
                         if identical_tool_call_should_stop(repeat_streak):
-                            repeated_name = name
-                            result = {
-                                "success": False,
-                                "error": (
-                                    f"Stopped: {name} already ran with these same arguments. "
-                                    "Change the call or finish the task."
-                                ),
-                            }
-                            ui.activity_note(f"Stopped repeating {name}.")
+                            if name == "validate_syntax" and syntax_valid_since_edit:
+                                result = {**REDUNDANT_VALIDATE_RESULT}
+                                try:
+                                    vp = str(json.loads(args).get("path", "") or "")
+                                    if vp:
+                                        result["path"] = vp
+                                except json.JSONDecodeError:
+                                    pass
+                                ui.activity_note(
+                                    "Skipped redundant validate_syntax (already valid this turn)."
+                                )
+                            elif name == "run_web_smoke" and smoke_passed_since_edit:
+                                result = dict(REDUNDANT_SMOKE_RESULT)
+                                ui.activity_note(
+                                    "Skipped redundant run_web_smoke (already passed this turn)."
+                                )
+                            else:
+                                repeated_name = name
+                                result = {
+                                    "success": False,
+                                    "error": (
+                                        f"Stopped: {name} already ran with these same arguments. "
+                                        "Change the call or finish the task."
+                                    ),
+                                }
+                                ui.activity_note(f"Stopped repeating {name}.")
+                                ui.tool_result(name, result)
+                                self.messages.append(
+                                    {
+                                        "role": "tool",
+                                        "tool_call_id": tc.id,
+                                        "content": json.dumps(result, ensure_ascii=False),
+                                    }
+                                )
+                                continue
                             ui.tool_result(name, result)
+                            if name in ("run_web_smoke", "validate_syntax", "verify_file"):
+                                verify_tool_results.append(result)
                             self.messages.append(
                                 {
                                     "role": "tool",
@@ -1145,6 +1176,31 @@ class AgentSession:
                                     ui.activity_note(
                                         "Skipped redundant run_web_smoke (already passed this turn)."
                                     )
+                                elif name == "validate_syntax" and syntax_valid_since_edit:
+                                    vpath = ""
+                                    try:
+                                        vpath = str(
+                                            json.loads(args).get("path", "") or ""
+                                        ).strip()
+                                    except json.JSONDecodeError:
+                                        pass
+                                    if (
+                                        not vpath
+                                        or not last_syntax_valid_path
+                                        or vpath.replace("\\", "/").lower()
+                                        == last_syntax_valid_path.replace("\\", "/").lower()
+                                    ):
+                                        result = {**REDUNDANT_VALIDATE_RESULT}
+                                        if vpath:
+                                            result["path"] = vpath
+                                        ui.activity_note(
+                                            "Skipped redundant validate_syntax "
+                                            "(already valid since last edit)."
+                                        )
+                                    else:
+                                        result = cap_tool_result(
+                                            name, execute_tool(name, args, ctx)
+                                        )
                                 else:
                                     result = cap_tool_result(
                                         name, execute_tool(name, args, ctx)
@@ -1246,6 +1302,8 @@ class AgentSession:
                                     touched_paths.add(rel_path.strip())
                                     successful_edits += 1
                                     smoke_passed_since_edit = False
+                                    syntax_valid_since_edit = False
+                                    last_syntax_valid_path = ""
                                     verify_only_steps_since_edit = 0
                                     if (
                                         minimal_edit_turn
@@ -1319,6 +1377,18 @@ class AgentSession:
                                         self.trim_messages(ui)
                         if name in ("run_web_smoke", "validate_syntax", "verify_file"):
                             verify_tool_results.append(result)
+                        if (
+                            name == "validate_syntax"
+                            and result.get("success")
+                            and result.get("valid") is not False
+                        ):
+                            syntax_valid_since_edit = True
+                            try:
+                                last_syntax_valid_path = str(
+                                    json.loads(args).get("path", "") or ""
+                                ).strip()
+                            except json.JSONDecodeError:
+                                pass
                         if (
                             name == "run_web_smoke"
                             and result.get("success")
@@ -1410,8 +1480,13 @@ class AgentSession:
                         else [],
                         successful_edits=successful_edits,
                         smoke_passed_since_edit=smoke_passed_since_edit,
+                        syntax_ok_since_edit=syntax_valid_since_edit,
                         verify_only_steps_since_edit=verify_only_steps_since_edit,
-                        max_verify_only_steps=config.MAX_VERIFY_ONLY_TOOL_STEPS,
+                        max_verify_only_steps=(
+                            2
+                            if contrast_edit_turn
+                            else config.MAX_VERIFY_ONLY_TOOL_STEPS
+                        ),
                     ):
                         final_text = assistant_content or final_text
                         ui.activity_note(

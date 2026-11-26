@@ -56,6 +56,7 @@ def should_finish_after_verify_tools(
     tool_results: list[dict[str, Any]],
     successful_edits: int,
     smoke_passed_since_edit: bool,
+    syntax_ok_since_edit: bool,
     verify_only_steps_since_edit: int,
     max_verify_only_steps: int,
 ) -> bool:
@@ -65,13 +66,24 @@ def should_finish_after_verify_tools(
         return False
     if not verify_batch_all_ok(tool_names, tool_results):
         return False
-    if not smoke_passed_since_edit:
+    if not smoke_passed_since_edit and not syntax_ok_since_edit:
         return False
     if assistant_claims_done(assistant_text):
         return True
     if verify_only_steps_since_edit >= max_verify_only_steps:
         return True
     return False
+
+
+REDUNDANT_VALIDATE_RESULT: dict[str, Any] = {
+    "success": True,
+    "valid": True,
+    "skipped_redundant": True,
+    "message": (
+        "Syntax already validated on this file since your last edit. "
+        "Do not call validate_syntax again — reply with a short summary and no tools."
+    ),
+}
 
 
 REDUNDANT_SMOKE_RESULT: dict[str, Any] = {
