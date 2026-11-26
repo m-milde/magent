@@ -41,7 +41,7 @@ Positioning: **local coding agent (llama-server + optional VLM) that proves disk
 | **Vision turn modes** | Image Q&A vs screenshot bug-fix (edit tools) — `intent_signals.user_vision_qa_intent` |
 | **Pasted image paths** | Quoted `C:\…\file.png` in task text — `core/image_ref_paths.py` |
 | **Vision Q&A routing** | Describe/read intent from user line only (not VLM summary keywords) — `user_message_part` |
-| **apply_patch fuzzy** | Blank context wildcard, remove-line anchor, relaxed whitespace — `tools/patch_apply.py` |
+| **apply_patch fuzzy** | Blank context, remove-line anchor; ambiguous multi-match refused; read_file window tie-break — `tools/patch_apply.py` |
 | **Smoke fix scope** | No invented contrast/transparency fixes; advisory VLM smoke — `core/smoke_guidance.py` |
 | **Chat log scroll** | Follow tail only when at bottom; **End** to resume — `CopyableRichLog` |
 | **Docs + UI: llama-first** | README, SETUP_GUIDE, QUICKSTART, `/doctor`/`/model`/`/status` use `MODEL_SERVER_NAME`; LM Studio = optional fallback |
@@ -49,6 +49,7 @@ Positioning: **local coding agent (llama-server + optional VLM) that proves disk
 | **SETUP_GUIDE docs** | `setup-guide-docs.js` + `scripts/embed_setup_guide_docs.py` — styled in-page render of key `docs/*.md` |
 | **Stability batch (smoke)** | Contrast audit alpha fix, smoke autofix, `/smokefix`, stale smoke context collapse, step bonus at turn cap |
 | **Edit/fix stability** | Web repair turn, read-before-edit auto-peek, re-read loop guard, shell activity log, smoke deferred on fix turns |
+| **User file scope** | `core/edit_file_scope.py` — css/js/html only, named paths, forbid types; tool gate + prompts |
 
 ## Next (planned)
 

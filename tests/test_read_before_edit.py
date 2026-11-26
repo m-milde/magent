@@ -7,10 +7,12 @@ import unittest
 from pathlib import Path
 
 from core.read_before_edit import (
+    path_read_window,
     path_was_read,
     read_before_edit_block_reason,
     read_before_edit_gate_issues,
     record_path_read,
+    record_path_read_window,
 )
 
 
@@ -44,6 +46,13 @@ class ReadBeforeEditTests(unittest.TestCase):
                 ws, "a.txt", read, tool="edit_file", allow_create_without_read=True
             )
             self.assertIsNone(err)
+
+    def test_read_window_per_path(self) -> None:
+        wins: dict[str, tuple[int, int]] = {}
+        record_path_read_window(wins, "styles.css", 480, 510)
+        self.assertEqual(path_read_window(wins, "styles.css"), (480, 510))
+        record_path_read_window(wins, "styles.css", 100, 120)
+        self.assertEqual(path_read_window(wins, "styles.css"), (100, 120))
 
     def test_gate_catches_unread_touched(self) -> None:
         with tempfile.TemporaryDirectory() as td:

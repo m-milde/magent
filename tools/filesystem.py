@@ -512,6 +512,8 @@ def tool_apply_patch(
     patch: str,
     permission: PermissionMode = PermissionMode.EDIT,
     backups: BackupStore | None = None,
+    *,
+    read_window: tuple[int, int] | None = None,
 ) -> dict:
     """Apply unified-diff hunks (@@ lines) to an existing file."""
     if not can_write(permission):
@@ -535,7 +537,7 @@ def tool_apply_patch(
     newline = _detect_newline(text)
     from tools.patch_apply import apply_unified_patch_to_text
 
-    updated, perr = apply_unified_patch_to_text(text, patch)
+    updated, perr = apply_unified_patch_to_text(text, patch, read_window=read_window)
     if perr:
         patch_lines = patch.replace("\r\n", "\n").split("\n")
         hint = ""

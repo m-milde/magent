@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from core.vision import _ALLOWED_SUFFIX, import_image_file
+from core.vision import _ALLOWED_SUFFIX, attachments_dir, import_image_file
 
 _EXT_ALT = "(?:" + "|".join(re.escape(s) for s in sorted(_ALLOWED_SUFFIX)) + ")"
 
@@ -61,26 +61,58 @@ def _drop_subpath_duplicates(paths: list[str]) -> list[str]:
     return out
 
 
+def _names_already_linked(linked: list[Path] | None) -> set[str]:
+    if not linked:
+        return set()
+    return {p.name.lower() for p in linked if p.name}
+
+
 def resolve_user_image_paths(
     workspace: Path,
     text: str,
+    *,
+    linked_paths: list[Path] | None = None,
 ) -> tuple[list[Path], list[str]]:
     """
     Import images referenced in ``text`` into workspace attachments.
+    ``linked_paths`` are images already attached (F2 / pending_images) — same
+    filename in the prompt must not be resolved as a missing workspace file.
     Returns (imported_paths, error_messages).
     """
     imported: list[Path] = []
     errors: list[str] = []
+    skip_names = _names_already_linked(linked_paths)
+    linked_resolved = {p.resolve() for p in (linked_paths or [])}
+    att_dir = attachments_dir(workspace)
+    seen: set[Path] = set(linked_resolved)
+
     for raw in extract_image_path_strings(text):
+        base_name = Path(raw).name.lower()
+        if base_name in skip_names:
+            continue
         candidate = _normalize_candidate(raw)
         if not candidate.is_absolute():
+            att_file = (att_dir / candidate.name).resolve()
+            if att_file.is_file():
+                if att_file not in seen:
+                    imported.append(att_file)
+                    seen.add(att_file)
+                continue
             candidate = (workspace.resolve() / candidate).resolve()
+        if candidate.is_file() and candidate.parent.resolve() == att_dir.resolve():
+            if candidate.resolve() not in seen:
+                imported.append(candidate)
+                seen.add(candidate.resolve())
+            continue
         dest, err = import_image_file(workspace, candidate)
         if err:
             errors.append(f"{raw}: {err}")
             continue
         assert dest is not None
-        imported.append(dest)
+        resolved = dest.resolve()
+        if resolved not in seen:
+            imported.append(dest)
+            seen.add(resolved)
     return imported, errors
 
 

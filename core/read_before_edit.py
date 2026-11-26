@@ -16,11 +16,40 @@ READ_TOOLS = frozenset({"read_file"})
 WRITE_TOOLS = frozenset({"write_file", "edit_file", "apply_patch"})
 
 
+def _read_scope_key(rel_path: str) -> str:
+    norm = normalize_rel_path(rel_path)
+    return norm.lower() if norm else ""
+
+
 def record_path_read(paths_read: set[str], rel_path: str) -> None:
     norm = normalize_rel_path(rel_path)
     if norm:
         paths_read.add(norm)
         paths_read.add(norm.lower())
+
+
+def record_path_read_window(
+    windows: dict[str, tuple[int, int]],
+    rel_path: str,
+    start_line: int,
+    end_line: int,
+) -> None:
+    """Remember the last read_file line range for apply_patch disambiguation (1-based inclusive)."""
+    key = _read_scope_key(rel_path)
+    if not key:
+        return
+    s = max(1, int(start_line))
+    e = max(s, int(end_line))
+    windows[key] = (s, e)
+
+
+def path_read_window(
+    windows: dict[str, tuple[int, int]], rel_path: str
+) -> tuple[int, int] | None:
+    key = _read_scope_key(rel_path)
+    if not key:
+        return None
+    return windows.get(key)
 
 
 def path_was_read(rel_path: str, paths_read: set[str]) -> bool:

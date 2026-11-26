@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +26,7 @@ class ToolContext:
     permission: PermissionMode
     backups: BackupStore | None = None
     ask_only: bool = False
+    read_line_windows: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 ASK_MODE_TOOL_NAMES = frozenset(
@@ -451,12 +452,16 @@ def execute_tool(name: str, arguments_json: str, ctx: ToolContext) -> dict[str, 
             )
             return _attach_syntax_check(ws, result, args.get("path", ""))
         if name == "apply_patch":
+            from core.read_before_edit import path_read_window
+
+            rw = path_read_window(ctx.read_line_windows, args.get("path", ""))
             result = fs_tools.tool_apply_patch(
                 ws,
                 args["path"],
                 args["patch"],
                 perm,
                 backups,
+                read_window=rw,
             )
             return _attach_syntax_check(ws, result, args.get("path", ""))
         if name == "outline_file":

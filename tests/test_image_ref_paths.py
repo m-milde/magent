@@ -36,6 +36,32 @@ class ImageRefPathsTests(unittest.TestCase):
             self.assertEqual(paths[0].parent.name, "attachments")
             self.assertTrue(str(paths[0]).startswith(str(workspace)))
 
+    def test_screenshot_marker_uses_attachment_not_workspace_root(self) -> None:
+        with tempfile.TemporaryDirectory() as ws:
+            workspace = Path(ws)
+            att = workspace / ".local-agent" / "attachments"
+            att.mkdir(parents=True, exist_ok=True)
+            img = att / "clipboard_abc123.png"
+            img.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+            msg = "[screenshot clipboard_abc123.png] fix contrast on cards"
+            linked = [img]
+            paths, errors = resolve_user_image_paths(workspace, msg, linked_paths=linked)
+            self.assertEqual(errors, [])
+            self.assertEqual(paths, [])
+
+    def test_attachment_dir_resolved_without_linked(self) -> None:
+        with tempfile.TemporaryDirectory() as ws:
+            workspace = Path(ws)
+            att = workspace / ".local-agent" / "attachments"
+            att.mkdir(parents=True, exist_ok=True)
+            img = att / "clipboard_xyz.png"
+            img.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+            msg = "fix from [screenshot clipboard_xyz.png]"
+            paths, errors = resolve_user_image_paths(workspace, msg)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(paths), 1)
+            self.assertEqual(paths[0].resolve(), img.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

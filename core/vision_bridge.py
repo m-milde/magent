@@ -130,6 +130,9 @@ def describe_user_images(
     body = strip_think_blocks(message.content or "").strip()
     if not body:
         return user_text, "vision model returned empty description"
+    cap = config.VISION_SUMMARY_MAX_CHARS
+    if cap > 0 and len(body) > cap:
+        body = body[: cap - 24] + f"\n…[{len(body) - cap + 24} chars trimmed]"
     names = ", ".join(p.name for p in image_paths)
     augmented = (
         f"{user_text.rstrip()}\n\n"

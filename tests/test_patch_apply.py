@@ -70,6 +70,75 @@ def test_remove_anchor_when_context_wrong():
     assert "target-old" not in (new_text or "")
 
 
+def test_extra_blank_line_before_selector():
+    """@@ line off by one blank (common when models omit an empty line)."""
+    original = (
+        "  transform: translateY(-3px);\n"
+        "  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);\n"
+        "}\n"
+        "\n"
+        ".metric-card h4 {\n"
+        "  font-size: 0.9rem;\n"
+        "  color: var(--gray-color);\n"
+        "  margin-bottom: 5px;\n"
+        "}\n"
+    )
+    patch = """@@ -490,4 +490,4 @@
+ }
+ .metric-card h4 {
+-  color: var(--gray-color);
++  color: var(--text-primary);
+  margin-bottom: 5px;
+ }"""
+    new_text, err = apply_unified_patch_to_text(original, patch)
+    assert err is None, err
+    assert "var(--text-primary)" in (new_text or "")
+    assert "var(--gray-color)" not in (new_text or "")
+
+
+def test_ambiguous_identical_blocks():
+    original = ".dup {\n  color: red;\n}\n\n.top {\n  margin: 0;\n}\n\n.dup {\n  color: red;\n}\n"
+    patch = """@@ -10,2 +10,2 @@
+ .dup {
+-  color: red;
++  color: blue;
+ }"""
+    new_text, err = apply_unified_patch_to_text(original, patch)
+    assert new_text is None
+    assert err and "ambiguous patch" in err.lower()
+
+
+def test_read_window_breaks_identical_blocks():
+    original = ".dup {\n  color: red;\n}\n\n.top {\n  margin: 0;\n}\n\n.dup {\n  color: red;\n}\n"
+    patch = """@@ -10,2 +10,2 @@
+ .dup {
+-  color: red;
++  color: blue;
+ }"""
+    new_text, err = apply_unified_patch_to_text(original, patch, read_window=(7, 9))
+    assert err is None, err
+    assert new_text
+    assert new_text.count("color: red") == 1
+    assert "color: blue" in new_text
+
+
+def test_remove_lines_disambiguate_duplicate_context():
+    original = (
+        ".card {\n  color: var(--a);\n}\n"
+        ".card {\n  color: var(--b);\n}\n"
+    )
+    patch = """@@ -5,2 +5,2 @@
+ .card {
+-  color: var(--b);
++  color: var(--c);
+ }"""
+    new_text, err = apply_unified_patch_to_text(original, patch)
+    assert err is None, err
+    assert "var(--c)" in (new_text or "")
+    assert "var(--b)" not in (new_text or "")
+    assert "var(--a)" in (new_text or "")
+
+
 def test_apply_wrong_line_number_but_matching_context():
     original = "line1\nalpha\nbeta\ngamma\n"
     patch = """--- a/x

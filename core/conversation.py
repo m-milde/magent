@@ -78,8 +78,10 @@ VISION_FIX_USER_SUFFIX = """
 
 ---
 [mAgent screenshot reference] A **[Vision summary of attached image(s)]** block describes what the screenshot shows.
-- Treat it as the bug report: find the related HTML/CSS/JS and **fix the project** with edit tools.
-- Do not only redescribe the image; implement what the user asked (visible in their message + the summary).
+- Treat it as the bug report and implement what the user asked (message + summary).
+- If the user limited file types or paths (e.g. CSS only, only scripts.js, do not touch html), obey that strictly.
+- Otherwise find related HTML/CSS/JS and fix with edit tools.
+- Do not only redescribe the image.
 - Do **not** call run_web_smoke or chase contrast/theme/a11y unless the user named them in this message.
 - Ignore smoke/contrast warnings; finish the screenshot task first."""
 
@@ -152,7 +154,7 @@ Rules:
 - File paths must include the correct extension (styles.css, index.html, scripts.js). Never create extensionless names like "css" or "html".
 - To rename or fix names use rename_file; to move into a folder use create_directory then move_file. Do not delete and recreate unless the user asks.
 - Prefer apply_patch (unified @@ hunks) or edit_file over write_file for small changes; backups are created automatically on writes.
-- apply_patch: each hunk needs @@ headers plus context lines (leading space), removals (-), additions (+). mAgent fuzzy-matches (tabs, blank context wildcards, delete-line anchors) but `-` lines must still exist in the file; on failure use read_file then edit_file.
+- apply_patch: each hunk needs @@ headers plus context lines (leading space), removals (-), additions (+). Wrong @@ line numbers are OK — mAgent locates hunks by content (tabs, optional blank lines). Refuses ambiguous patches that match twice unless read_file in the same turn pinned a line range on that file. `-` lines must exist on disk; on failure read_file (line_numbers) then retry.
 - mAgent keeps old file copies under its own backups/ store — never edit or summarize paths like backups/<hash>/…; only the live workspace path (e.g. index.html at project root).
 - For HTML layout (cards, sections, page structure), you must edit index.html (or the user-named .html), not only css/js.
 - If the user names a specific .html file (e.g. about.html), you must edit that exact path when the task changes page content.

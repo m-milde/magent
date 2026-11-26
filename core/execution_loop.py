@@ -39,6 +39,7 @@ from core.read_before_edit import (
     ReadBeforeEditGateReport,
     read_before_edit_block_reason,
     record_path_read,
+    record_path_read_window,
 )
 from core.turn_completion import (
     DeliveryGateReport,
@@ -66,6 +67,12 @@ from core.turn_gates import (
     run_work_claim_gate,
 )
 from core.turn_guidance import push_guidance
+from core.edit_file_scope import (
+    edit_file_scope_user_suffix,
+    edit_scope_block_message,
+    parse_user_edit_file_scope,
+    path_allowed_by_edit_scope,
+)
 from core.edit_turn_guidance import web_repair_user_suffix
 from core.intent_signals import (
     turn_scope_user_suffix,
@@ -518,7 +525,9 @@ class AgentSession:
             resolve_user_image_paths,
         )
 
-        inline_paths, path_errors = resolve_user_image_paths(self.workspace, user_text)
+        inline_paths, path_errors = resolve_user_image_paths(
+            self.workspace, user_text, linked_paths=image_paths
+        )
         for msg in path_errors:
             ui.error(f"Image path: {msg}")
         if inline_paths:
@@ -564,6 +573,11 @@ class AgentSession:
             if v_status:
                 ui.status(v_status)
                 vision_bridged = True
+                self.trim_messages(ui)
+                ui.activity_note(
+                    "Vision summary added — context trimmed before coder step "
+                    "(use /clear if the next LLM call still fails)."
+                )
 
         vision_qa_turn = vision_bridged and user_vision_qa_intent(
             user_text,
@@ -587,6 +601,8 @@ class AgentSession:
             and not web_repair_turn
         )
         minimal_edit_turn = user_minimal_edit_scope(user_text, self.workspace)
+        edit_file_scope = parse_user_edit_file_scope(user_text, self.workspace)
+        file_scope_turn = edit_file_scope.active
         user_content: str | list[dict[str, Any]] = (
             build_user_content(user_text, image_paths) if image_paths else user_text
         )
@@ -594,9 +610,18 @@ class AgentSession:
             user_content = augment_user_text_for_vision_qa(user_content)
         elif vision_fix_turn and isinstance(user_content, str):
             user_content = augment_user_text_for_vision_fix(user_content)
-            scope = turn_scope_user_suffix(user_text, self.workspace)
-            if scope and scope.strip() not in user_content:
-                user_content = user_content.rstrip() + scope
+            if file_scope_turn:
+                fs_suf = edit_file_scope_user_suffix(edit_file_scope, user_content)
+                if fs_suf:
+                    user_content = user_content.rstrip() + fs_suf
+            else:
+                scope = turn_scope_user_suffix(user_text, self.workspace)
+                if scope and scope.strip() not in user_content:
+                    user_content = user_content.rstrip() + scope
+        elif file_scope_turn and isinstance(user_content, str):
+            fs_suf = edit_file_scope_user_suffix(edit_file_scope, user_content)
+            if fs_suf:
+                user_content = user_content.rstrip() + fs_suf
         elif read_only_turn and not self.ask_mode and isinstance(user_content, str):
             user_content = augment_user_text_for_read_turn(user_content)
         elif web_repair_turn and isinstance(user_content, str):
@@ -612,7 +637,11 @@ class AgentSession:
         if image_paths:
             ui.status(f"Sent {len(image_paths)} image(s) with your message.")
         self.trim_messages(ui)
-        include_smoke = user_wants_smoke_driven_fixes(user_text) and not vision_fix_turn
+        include_smoke = (
+            user_wants_smoke_driven_fixes(user_text)
+            and not vision_fix_turn
+            and not file_scope_turn
+        )
         tools = (
             None
             if vision_qa_turn
@@ -645,6 +674,10 @@ class AgentSession:
         elif smoke_fixup_turn:
             ui.activity_note(
                 "Smoke-fix pass — fix only run_web_smoke failures (contrast/theme/toggle)"
+            )
+        elif file_scope_turn:
+            ui.activity_note(
+                f"File scope — writes limited ({edit_file_scope.summary})"
             )
         elif web_repair_turn:
             ui.activity_note(
@@ -998,7 +1031,24 @@ class AgentSession:
                                     tool=name,
                                     allow_create_without_read=config.READ_BEFORE_EDIT_ALLOW_CREATE,
                                 )
-                            if blocked:
+                            if (
+                                file_scope_turn
+                                and name in ("edit_file", "write_file", "apply_patch")
+                                and tool_path
+                                and not path_allowed_by_edit_scope(tool_path, edit_file_scope)
+                            ):
+                                ui.activity_note(
+                                    f"File scope: blocked {name} → {tool_path}"
+                                )
+                                result = {
+                                    "success": False,
+                                    "error": edit_scope_block_message(
+                                        name, tool_path, edit_file_scope
+                                    ),
+                                    "edit_file_scope": True,
+                                    "path": tool_path,
+                                }
+                            elif blocked:
                                 ui.activity_note(
                                     f"Read-before-edit: blocked {name} → {tool_path}"
                                 )
@@ -1075,6 +1125,19 @@ class AgentSession:
                             if name == "read_file" and result.get("success"):
                                 record_path_read(paths_read_this_turn, tool_path)
                                 if tool_path:
+                                    sl = result.get("start_line")
+                                    el = result.get("end_line")
+                                    if isinstance(sl, int) and isinstance(el, int):
+                                        record_path_read_window(
+                                            ctx.read_line_windows, tool_path, sl, el
+                                        )
+                                if file_scope_turn and tool_path:
+                                    if not path_allowed_by_edit_scope(tool_path, edit_file_scope):
+                                        ui.activity_note(
+                                            f"File scope — this read is outside allowed writes "
+                                            f"({edit_file_scope.summary})."
+                                        )
+                                if tool_path:
                                     norm = tool_path.replace("\\", "/").lower()
                                     read_path_counts[norm] = read_path_counts.get(norm, 0) + 1
                                     n = read_path_counts[norm]
@@ -1125,6 +1188,7 @@ class AgentSession:
                                             permission=PermissionMode.FULL,
                                             backups=self.backups,
                                             ask_only=read_only_turn,
+                                            read_line_windows=ctx.read_line_windows,
                                         )
                                         ui.activity_note(f"Shell running (FULL): {cmd[:200]}")
                                         result = cap_tool_result(

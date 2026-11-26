@@ -96,6 +96,8 @@ VISION_LLAMA_START_TIMEOUT_SEC = int(
 )
 VISION_LLAMA_HOST = os.environ.get("MAGENT_VISION_LLAMA_HOST", "http://127.0.0.1:8081").rstrip("/")
 VISION_DESCRIBE_MAX_EDGE = int(os.environ.get("MAGENT_VISION_DESCRIBE_MAX_EDGE", "1280"))
+# Cap text injected after vision bridge so coder context stays smaller on 4GB GPUs.
+VISION_SUMMARY_MAX_CHARS = int(os.environ.get("MAGENT_VISION_SUMMARY_MAX_CHARS", "2800"))
 
 # Second llama-server for a VLM + vision bridge targets (refreshed at startup; see refresh_vision_settings).
 VISION_LLAMA_MODEL_PATH = ""
